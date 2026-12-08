@@ -1,0 +1,261 @@
+import {
+  game,
+  palette,
+  charset,
+  spritecache,
+  editorState
+} from "./state.js";
+
+import { switcharoo } from "./editor.js";
+
+export const template_entities = {
+  "Empty Entity": {
+    "components": [
+      {
+        "type": "renderer",
+        "p": {
+          "img": `
+2d2d2
+2c2c2
+d222d
+2ddd2
+22222`.toString().replaceAll("\n", ""),
+          "size": {
+            "x": 5,
+            "y": 5
+          }
+        }
+      },
+      {
+        "type": "visual",
+        "p": {
+          "vars": {
+            "hello": "world"
+          },
+          "nodes": [
+            {
+              "t": "onClick",
+              "to": {
+                "t": "changeProp",
+                "inputs": {
+                  "n": "x",
+                  "val": {
+                    "t": "add",
+                    "inputs": {
+                      "a": {
+                        "t": "getProp",
+                        "inputs": {
+                          "n": "x"
+                        }
+                      },
+                      "b": 1.2
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "Collider",
+        "p": {
+          "shapes": [
+            {
+              "type": "polygon",
+              "points": [
+                { "x": 0.0, "y": 0.0 },
+                { "x": 0.5, "y": 0.0 },
+                { "x": 0.5, "y": 1.0 },
+                { "x": 0.0, "y": 1.0 }
+              ]
+            },
+            {
+              "type": "circle",
+              "center": {
+                "x": 0.75,
+                "y": 0.5
+              },
+              "radius": 0.2
+            }
+          ]
+        }
+      }
+    ]
+  }
+};
+
+// utils
+export function getentitysprite(entityname) {
+  if (spritecache[entityname]) return spritecache[entityname];
+
+  const entity = game.entities[entityname];
+  if (!entity) return null;
+
+  const renderercomp = entity.components?.find(c => c.type === "renderer");
+  if (!renderercomp) return null;
+
+  const imgstr = renderercomp.p.img;
+  const size = renderercomp.p.size;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = size.x;
+  canvas.height = size.y;
+
+  const sctx = canvas.getContext("2d");
+  const imgdata = sctx.createImageData(size.x, size.y);
+
+  for (let i = 0; i < imgstr.length; i++) {
+    const index = charset.indexOf(imgstr[i]);
+
+    if (index !== -1 && index < palette.length) {
+      const hex = palette[index];
+
+      const r = parseInt(hex.slice(1, 3), 16);
+      const g = parseInt(hex.slice(3, 5), 16);
+      const b = parseInt(hex.slice(5, 7), 16);
+
+      const idx = i * 4;
+
+      imgdata.data[idx] = r;
+      imgdata.data[idx + 1] = g;
+      imgdata.data[idx + 2] = b;
+      imgdata.data[idx + 3] = 255;
+    }
+  }
+
+  sctx.putImageData(imgdata, 0, 0);
+  spritecache[entityname] = canvas;
+
+  return canvas;
+}
+
+export function selectentity(name) {
+  editorState.selectedentity = name;
+  window.selectedentity = name;
+
+  const items = document.querySelectorAll(".entity-list .entity-item");
+
+  items.forEach(item => {
+    if (item.textContent === name) {
+      item.style.background = "#8b8b8b5e";
+    } else {
+      item.style.background = "";
+    }
+  });
+
+  if (window.onentityselected) {
+    window.onentityselected(name);
+  }
+}
+
+export function refreshentitylist() {
+  const er = document.querySelector(".entity-list");
+  er.innerHTML = "";
+
+  for (const name in game.entities) {
+    const element = document.createElement("button");
+    const preview = document.createElement("img");
+    const spritecanvas = window.getentitysprite(name);
+    preview.src = spritecanvas.toDataURL();
+    preview.className = "pix-img a1-1 w-20 mr"
+    preview.style.width = "40px";
+    preview.style.height = "40px";
+    preview.style.aspectRatio = "1 / 1";
+    preview.style.flexShrink = "0";
+    preview.style.objectFit = "contain";
+    element.appendChild(preview);
+    element.className = "btn-none entity-item flex ";
+    element.draggable = true;
+
+    const ppp = document.createElement("p");
+    ppp.textContent = name;
+    ppp.style = "margin-top:10px; margin-bottom:10px;";
+    element.appendChild(ppp);
+
+    const delbut = document.createElement("button");
+    delbut.className = "btn ghost-btn";
+
+    delbut.onclick = () => {
+      delete game.entities[name];
+      game.scene = game.scene.filter(item => item.t !== name);
+      refreshentitylist();
+    };
+
+    const delico = document.createElement("img");
+    delico.src = "/assets/a/icons/trash.png";
+    delico.className = "icon pix-img";
+
+    delbut.appendChild(delico);
+    element.appendChild(delbut);
+
+    const editbut = document.createElement("button");
+    editbut.className = "btn ghost-btn";
+
+    element.onclick = () => {
+      switcharoo(1);
+      selectentity(name);
+    };
+
+    const editico = document.createElement("img");
+    editico.src = "/assets/a/icons/edit.png";
+    editico.className = "icon pix-img";
+
+    editbut.appendChild(editico);
+    element.appendChild(editbut);
+
+    if (editorState.selectedentity === name) {
+      element.style.background = "#8b8b8b5e";
+    }
+
+    element.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("entity", name);
+    });
+
+    er.appendChild(element);
+  }
+}
+
+export function addentity(i) {
+  let name = i;
+  let count = 2;
+
+  while (game.entities[name]) {
+    name = `${i} (${count})`;
+    count++;
+  }
+
+  const entity = structuredClone(template_entities[i]);
+  const renderer = entity.components.find(c => c.type === "renderer");
+
+  if (renderer) {
+    const img = renderer.p.img.replace(/\s/g, "");
+    const uniqueChars = [...new Set(img)];
+
+    const indexes = Array.from(
+      { length: palette.length },
+      (_, i) => i
+    );
+
+    for (let j = indexes.length - 1; j > 0; j--) {
+      const k = Math.floor(Math.random() * (j + 1));
+      [indexes[j], indexes[k]] = [indexes[k], indexes[j]];
+    }
+
+    const mapping = new Map();
+
+    uniqueChars.forEach((char, index) => {
+      mapping.set(char, charset[indexes[index]]);
+    });
+
+    renderer.p.img = [...img]
+      .map(char => mapping.get(char))
+      .join("");
+  }
+
+  game.entities[name] = entity;
+
+  delete spritecache[name];
+
+  refreshentitylist();
+}

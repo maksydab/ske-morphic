@@ -33,3 +33,8 @@
   border-radius: var(--roundness);
   transition:ease 0.1s ;
 }
+.btn-none {
+  all: unset;
+  display: inline;
+  cursor: pointer;
+}
