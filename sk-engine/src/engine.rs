@@ -8,7 +8,9 @@ use macroquad::{
     window::{screen_height, screen_width},
 };
 use std::collections::HashMap;
-
+use crate::physics::*;
+use crate::physics;
+// Soup
 #[derive(Clone)]
 pub struct Renprop {
     pub img: macroquad::texture::Texture2D,
@@ -19,6 +21,7 @@ pub struct Renprop {
 pub enum Props {
     Renprop(Renprop),
     Visualprop(Visualprop),
+    Colliderprop(Collider)
 }
 
 #[derive(Clone)]
@@ -95,6 +98,12 @@ impl Engi {
                                     img: texture,
                                     size: (w, h),
                                 })
+                            }
+                            "Collider" => {
+                                let Some(collider) = physics::parse_collider(&comp["p"]) else {
+                                    continue;
+                                };
+                                Props::Colliderprop(collider)
                             }
                             "visual" => {
                                 let mut vars = HashMap::new();
@@ -627,7 +636,9 @@ pub fn strtoimg(img: &str, w: i64, h: i64) -> Image {
 
 impl Engi {
     pub fn update(&mut self) {
-        if macroquad::input::is_mouse_button_pressed(macroquad::input::MouseButton::Left) {
+        if macroquad::input::is_mouse_button_pressed(
+            macroquad::input::MouseButton::Left
+        ) {
             let (mouse_x, mouse_y) = macroquad::input::mouse_position();
             let screen_w = screen_width();
             let screen_h = screen_height();
@@ -635,20 +646,32 @@ impl Engi {
             let unit = board_size / 10.0;
             let offset_x = (screen_w - board_size) / 2.0;
             let offset_y = (screen_h - board_size) / 2.0;
-
+            let mouse_point = physics::Point {
+                x: (mouse_x - offset_x) / unit,
+                y: (mouse_y - offset_y) / unit,
+            };
             for instance in &mut self.game.scene {
-                let inst_screen_x = offset_x + (instance.x as f32 * unit);
-                let inst_screen_y = offset_y + (instance.y as f32 * unit);
-                let inst_screen_w = instance.w as f32 * unit;
-                let inst_screen_h = instance.h as f32 * unit;
+                let Some(component) = instance.entity.components.get("Collider")
+                else {
+                    continue;
+                };
 
-                if mouse_x >= inst_screen_x
-                    && mouse_x <= inst_screen_x + inst_screen_w
-                    && mouse_y >= inst_screen_y
-                    && mouse_y <= inst_screen_y + inst_screen_h
-                {
-                    let click_nodes: Vec<usize> = instance
-                        .nodes
+                let Props::Colliderprop(collider) = &component.p else {
+                    continue;
+                };
+
+                let hit = physics::instance_contains_point(
+                    collider,
+                    instance.x as f32,
+                    instance.y as f32,
+                    instance.w as f32,
+                    instance.h as f32,
+                    instance.r as f32,
+                    mouse_point,
+                );
+
+                if hit {
+                    let click_nodes: Vec<usize> = instance.nodes
                         .iter()
                         .filter(|n| n.ty == 2)
                         .map(|n| n.id)
@@ -716,6 +739,7 @@ impl Render for Engi {
                         
                         log_to_js(&("r: ".to_string()+&ins.r.to_string()));
                         log_to_js(&("r: ".to_string()+&ins.r.to_string()));
+
                         macroquad::prelude::draw_texture_ex(
                             &renderer.img,
                             screen_x,
@@ -731,6 +755,7 @@ impl Render for Engi {
                     }
 
                     Props::Visualprop(_) => {}
+                    Props::Colliderprop(_) => {}
                 }
             }
         }

@@ -8,7 +8,8 @@ use data::*;
 mod visual;
 #[allow(unused_imports)]
 use visual::*;
-
+mod physics;
+use physics::*;
 mod engine;
 use engine::*;
 
