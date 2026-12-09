@@ -25,6 +25,9 @@
 .full-x{
     width:100%;
 }
-.full-y{
+.full-min-x{
     height:100%;
+}
+.full-min-y{
+    min-height:100%;
 }

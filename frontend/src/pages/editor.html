@@ -6,7 +6,8 @@
 <header class="flex cont y-center" style="margin-top: 0; height:48px;">
   <button class="ibut btn margin" id="bt-d" onclick="switcharoo(0)">D</button>
   <button class="ibut btn margin" id="bt-v" onclick="switcharoo(1)">V</button>
-  <button class="ibut btn margin" id="bt-p" onclick="switcharoo(2)">P</button>
+  <button class="ibut btn margin" id="bt-p" onclick="switcharoo(2)">E</button>
+  <button class="ibut btn margin" id="bt-p" onclick="switcharoo(3)">P</button>
   <button class="ibut btn margin" id="bt-play" onclick="rundisc()">Run</button>
 </header>
 <div class="flex">
@@ -36,14 +37,21 @@
       </div>
     </div>
   </div>
+  <div class="panel-entity hide">
+      <div class="bg-tri full-x full-min-y nomarg">
+          <h1 id="e-entity-name" >Empty entity</h1>
+          <div id="e-entity-edit" class="bg-tri"></div>
+      </div>
+  </div>
   <div class="panel-play hide">
     <canvas id="glcanvas" tabindex="1" width="900" height="900"></canvas>
   </div>
-
+  
+  </div>
 </div>
 
 
 <script src="/dist/sk-engine.js"></script>
-<script src="/assets/scripts/editor.js" type="module"></script>
+<script src="/assets/scripts/editor.js " type="module"></script>
 
 </div>

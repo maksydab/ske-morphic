@@ -13,19 +13,24 @@ import {
 } from "./entities.js";
 
 import { initCanvas } from "./canvas.js";
+import { initEntityEditor } from "./entity_editor.js";
 
 export function switcharoo(i) {
+  window.current_panel=i;
   for (let j = 0; j < classes.length; j++) {
     const panel = document.querySelector("." + classes[j]);
 
     if (j === i) {
-      panel.className = classes[j] + " block";
+      panel.className = classes[j] + " block flex";
     } else {
       panel.className = classes[j] + " hide";
     }
   }
+  if (i===2 ){
+    initEntityEditor(window.selectedentity);
+  }
 
-  if (i === 2) {
+  if (i === 3) {
     window.dispatchEvent(new Event("resize"));
   }
 }
@@ -35,7 +40,7 @@ export function rundisc() {
     window.savegraphtoentity();
   }
 
-  switcharoo(2);
+  switcharoo(3);
 
   if (editorState.isloadingengine) return;
 
@@ -67,4 +72,5 @@ window.selectentity = selectentity;
 window.rundisc = rundisc;
 window.game = game;
 window.getentitysprite = getentitysprite;
+window.current_panel=0;
 initCanvas();

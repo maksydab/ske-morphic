@@ -6,7 +6,7 @@ export const game = {
   "scene": []
 };
 
-export const classes = ["panel-de", "panel-vc", "panel-play"];
+export const classes = ["panel-de", "panel-vc", "panel-entity", "panel-play"];
 
 export const palette = [
   "#141414", "#28292b", "#625565", "#a46868", "#b99a76", "#6a4460", "#7f708a", "#9bb2bc", "#c9e4d5", "#ffffff",

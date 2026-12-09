@@ -79,6 +79,7 @@ pub extern "C" fn load_json(ptr: *const u8, size: usize) -> bool {
     }
 }
 
+#[link(wasm_import_module = "env")]
 unsafe extern "C" {
     fn js_console_log(ptr: *const u8, len: i32);
 }

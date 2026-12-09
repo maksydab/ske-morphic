@@ -21,7 +21,8 @@ pub struct Renprop {
 pub enum Props {
     Renprop(Renprop),
     Visualprop(Visualprop),
-    Colliderprop(Collider)
+    Colliderprop(Collider),
+    Physics(Physics),
 }
 
 #[derive(Clone)]

@@ -74,3 +74,19 @@
 
     overflow: hidden;
 }
+.panel-entity {
+    width: 100%;
+    padding: 0;
+    margin: 0;
+    height: calc(100vh - 48px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+    flex-direction: column;
+}
+
+.panel-entity > .bg-tri {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+}

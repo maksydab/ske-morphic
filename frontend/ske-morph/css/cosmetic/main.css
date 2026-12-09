@@ -14,6 +14,9 @@ body {
 .bg-sec {
   background-color: var(--bg-secondary);
 }
+.bg-tri {
+  background-color: var(--bg-trinary);
+}
 
 .paddin {
   padding: 4px;

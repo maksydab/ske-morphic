@@ -28,6 +28,13 @@ pub enum CollisionShape {
 pub struct Collider {
     pub shapes: Vec<CollisionShape>,
 }
+#[derive(Clone, Debug, Default)]
+pub struct Physics {
+    pub velocity: Point,
+    pub mass:f32,
+    pub col_layers: Vec<i32>;
+    pub mask_layers: Vec<i32>;
+}
 pub fn parse_collider(props: &Value) -> Option<Collider> {
     let mut shapes = Vec::new();
 
@@ -154,6 +161,7 @@ pub fn point_in_circle(point: Point, center: Point, radius: f32) -> bool {
     let dy = point.y - center.y;
     dx * dx + dy * dy <= radius * radius
 }
+
 pub fn instance_contains_point(
     collider: &Collider,
     instance_x: f32,
@@ -170,29 +178,32 @@ pub fn instance_contains_point(
     let center_y = instance_y + instance_h * 0.5;
     let dx = world_point.x - center_x;
     let dy = world_point.y - center_y;
+
     let radians = -rotation_degrees.to_radians();
     let cos_r = radians.cos();
     let sin_r = radians.sin();
 
-    let unrotated_point = Point {
+    let local_world = Point {
         x: dx * cos_r - dy * sin_r + center_x,
         y: dx * sin_r + dy * cos_r + center_y,
     };
-
     let local_point = Point {
-        x: (unrotated_point.x - instance_x) / instance_w,
-        y: (unrotated_point.y - instance_y) / instance_h,
+        x: (local_world.x - instance_x) / instance_w,
+        y: (local_world.y - instance_y) / instance_h,
     };
+    collider.shapes.iter().any(|shape| {
+        match shape {
+            CollisionShape::Polygon(polygon) => {
+                point_in_polygon(local_point, polygon)
+            }
+            CollisionShape::Circle(circle) => {
+                let dx = (local_point.x - circle.center.x) * instance_w;
+                let dy = (local_point.y - circle.center.y) * instance_h;
+                let radius = circle.radius
+                    * instance_w.abs().min(instance_h.abs());
 
-    collider.shapes.iter().any(|shape| match shape {
-        CollisionShape::Polygon(polygon) => point_in_polygon(local_point, polygon),
-        CollisionShape::Circle(circle) => {
-            let circle_center = Point {
-                x: instance_x + circle.center.x * instance_w,
-                y: instance_y + circle.center.y * instance_h,
-            };
-            let radius = circle.radius * instance_w.abs().min(instance_h.abs());
-            point_in_circle(unrotated_point, circle_center, radius)
+                dx * dx + dy * dy <= radius * radius
+            }
         }
     })
 }

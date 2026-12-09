@@ -193,8 +193,14 @@ export function refreshentitylist() {
     editbut.className = "btn ghost-btn";
 
     element.onclick = () => {
-      switcharoo(1);
       selectentity(name);
+      if (window.current_panel===2){
+        switcharoo(2);
+      }else{
+        switcharoo(1)
+      }
+      
+      
     };
 
     const editico = document.createElement("img");
@@ -259,3 +265,4 @@ export function addentity(i) {
 
   refreshentitylist();
 }
+window.refreshentitylist = refreshentitylist;

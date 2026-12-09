@@ -19,3 +19,30 @@
   outline-offset: 1px;
   border-color: var(--trenary);
 }
+textarea.inp {
+  background-color: var(--bg);
+  border: 1px solid var(--trenary);
+  color: var(--main);
+  padding: var(--uni-padding);
+  border-radius: var(--roundness);
+  resize: vertical;
+  font: inherit;
+}
+
+textarea.inp:focus {
+  outline: 1px solid var(--trenary);
+  outline-offset: 1px;
+  border-color: var(--trenary);
+}
+
+textarea.inp::placeholder {
+  color: var(--trenary);
+}
+
+textarea.inp:-webkit-autofill,
+textarea.inp:-webkit-autofill:hover,
+textarea.inp:-webkit-autofill:focus,
+textarea.inp:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--bg) !important;
+  -webkit-box-shadow: 0 0 0 30px var(--trenary) inset !important;
+}

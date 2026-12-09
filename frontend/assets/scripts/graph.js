@@ -1,3 +1,5 @@
+import { switcharoo } from "./editor.js";
+
 const cnv = document.getElementById("programming-canvas");
 const ctx = cnv.getContext('2d');
 const catcolors = {
@@ -258,6 +260,9 @@ function loadentitygraph(entityname) {
     preimg.src = spritecanvas.toDataURL();
     preimg.className = "pix-img"
     preimg.style = "width:100%;height:auto; aspect-ratio:1/1;"
+    previewb.onclick=() => {
+      switcharoo(2)
+    }
     previewb.appendChild(preimg);
     infodiv.appendChild(previewb)
   }
