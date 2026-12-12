@@ -215,11 +215,180 @@ export function selectentity(name) {
   if (window.onentityselected) {
     window.onentityselected(name);
   }
+  if (window.matchMedia('(max-width: 768px)').matches){
+    toggleSidebar(false);
+  }
 }
+
+const GHOST_CLASS = "touch-drag-ghost";
+const LONG_HOLD_MS = 180;
+const CANCEL_VERTICAL_PX = 12;
+const ACTIVATE_HORIZONTAL_PX = 12;
+
+let touchdrag = null;
+
+function removeallghosts() {
+  document.querySelectorAll("." + GHOST_CLASS).forEach(el => el.remove());
+}
+
+function createdragghost(name, x, y) {
+  const sprite = window.getentitysprite?.(name);
+  if (!sprite) return null;
+
+  const ghost = document.createElement("img");
+  ghost.src = sprite.toDataURL();
+  ghost.className = GHOST_CLASS;
+  ghost.style.position = "fixed";
+  ghost.style.pointerEvents = "none";
+  ghost.style.zIndex = "99999";
+  ghost.style.width = "64px";
+  ghost.style.height = "64px";
+  ghost.style.imageRendering = "pixelated";
+  ghost.style.opacity = "0.9";
+  ghost.style.transform = "translate(-50%, -50%)";
+  ghost.style.left = x + "px";
+  ghost.style.top = y + "px";
+  ghost.style.filter = "drop-shadow(0 0 6px rgba(0,0,0,0.9))";
+  document.body.appendChild(ghost);
+  return ghost;
+}
+
+function movedragghost(ghost, x, y) {
+  if (!ghost) return;
+  ghost.style.left = x + "px";
+  ghost.style.top = y + "px";
+}
+
+function activatesidebarclose() {
+  if (window.matchMedia("(max-width: 768px)").matches) {
+    document.getElementById("list-of-en")?.classList.remove("open");
+    document.getElementById("sidebar-backdrop")?.classList.remove("open");
+  }
+}
+
+function activateghost(d) {
+  if (d.active || d.cancelled) return;
+  if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+  d.active = true;
+  d.ghost = createdragghost(d.name, d.x, d.y);
+  activatesidebarclose();
+}
+
+window.addEventListener("touchmove", (e) => {
+  if (!touchdrag) return;
+  const d = touchdrag;
+
+  let t = null;
+  for (const tt of e.touches) {
+    if (tt.identifier === d.id) { t = tt; break; }
+  }
+  if (!t) return;
+
+  d.x = t.clientX;
+  d.y = t.clientY;
+
+  if (!d.active) {
+    if (d.cancelled) return;
+
+    const dx = t.clientX - d.startX;
+    const dy = t.clientY - d.startY;
+
+    if (Math.abs(dy) > CANCEL_VERTICAL_PX && Math.abs(dy) > Math.abs(dx)) {
+      d.cancelled = true;
+      if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+      return;
+    }
+
+    if (Math.abs(dx) > ACTIVATE_HORIZONTAL_PX && Math.abs(dx) > Math.abs(dy)) {
+      activateghost(d);
+    } else {
+      return;
+    }
+  }
+
+  e.preventDefault();
+  movedragghost(d.ghost, d.x, d.y);
+  if (d.suppressfn) d.suppressfn();
+}, { passive: false });
+
+window.addEventListener("touchend", (e) => {
+  if (!touchdrag) return;
+  const d = touchdrag;
+  touchdrag = null;
+
+  if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+
+  removeallghosts();
+  if (d.el) d.el.draggable = d.wasDraggable;
+
+  if (!d.active) return;
+
+  window.__suppresscanvasclickuntil = Date.now() + 400;
+
+  let t = null;
+  for (const tt of e.changedTouches) {
+    if (tt.identifier === d.id) { t = tt; break; }
+  }
+  if (!t) return;
+
+  const cnv = document.getElementById("editor-canvas");
+  if (!cnv) return;
+
+  const rect = cnv.getBoundingClientRect();
+
+  if (
+    t.clientX >= rect.left && t.clientX <= rect.right &&
+    t.clientY >= rect.top  && t.clientY <= rect.bottom
+  ) {
+    window.placeentityatpixel?.(d.name, t.clientX - rect.left, t.clientY - rect.top);
+  }
+}, { passive: false });
+
+window.addEventListener("touchcancel", () => {
+  if (!touchdrag) return;
+  const d = touchdrag;
+  touchdrag = null;
+
+  if (d.timer) { clearTimeout(d.timer); d.timer = null; }
+
+  removeallghosts();
+  if (d.el) d.el.draggable = d.wasDraggable;
+}, { passive: false });
+
+window.addEventListener("blur", () => {
+  if (touchdrag && touchdrag.timer) {
+    clearTimeout(touchdrag.timer);
+    touchdrag.timer = null;
+  }
+  touchdrag = null;
+  removeallghosts();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (touchdrag && touchdrag.timer) {
+      clearTimeout(touchdrag.timer);
+      touchdrag.timer = null;
+    }
+    touchdrag = null;
+    removeallghosts();
+  }
+});
+
+setInterval(() => {
+  if (!touchdrag) {
+    const ghosts = document.querySelectorAll("." + GHOST_CLASS);
+    if (ghosts.length > 0) {
+      ghosts.forEach(el => el.remove());
+    }
+  }
+}, 500);
 
 export function refreshentitylist() {
   const er = document.querySelector(".entity-list");
   er.innerHTML = "";
+  removeallghosts();
+  touchdrag = null;
 
   for (const name in game.entities) {
     const element = document.createElement("button");
@@ -263,7 +432,14 @@ export function refreshentitylist() {
       selectentity(name)
       switcharoo(1)
     }
+
+    let suppressclick = false;
+
     element.onclick = () => {
+      if (suppressclick) {
+        suppressclick = false;
+        return;
+      }
       selectentity(name);
       if (window.current_panel===1){
         switcharoo(1);
@@ -286,8 +462,47 @@ export function refreshentitylist() {
     }
 
     element.addEventListener("dragstart", (e) => {
+      if (touchdrag) {
+        e.preventDefault();
+        return;
+      }
       e.dataTransfer.setData("entity", name);
     });
+
+    element.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      if (touchdrag) return;
+
+      const t = e.touches[0];
+
+      touchdrag = {
+        name,
+        el: element,
+        id: t.identifier,
+        startX: t.clientX,
+        startY: t.clientY,
+        x: t.clientX,
+        y: t.clientY,
+        active: false,
+        cancelled: false,
+        ghost: null,
+        timer: null,
+        wasDraggable: element.draggable,
+        suppressfn: () => {
+          suppressclick = true;
+          setTimeout(() => { suppressclick = false; }, 400);
+        }
+      };
+
+      element.draggable = false;
+      suppressclick = false;
+
+      const d = touchdrag;
+      d.timer = setTimeout(() => {
+        if (!touchdrag || touchdrag !== d) return;
+        activateghost(d);
+      }, LONG_HOLD_MS);
+    }, { passive: true });
 
     er.appendChild(element);
   }
@@ -367,9 +582,7 @@ export function addentity(i) {
   }
 
   game.entities[name] = entity;
-
   delete spritecache[name];
-
   refreshentitylist();
 }
 window.refreshentitylist = refreshentitylist;

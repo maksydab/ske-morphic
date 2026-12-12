@@ -1,6 +1,7 @@
 import { game, palette, charset, spritecache } from "./state.js";
 import { sprite_editor } from "./editors/sprite_editor.js";
-
+import { collider_editor } from "./editors/collider_editor.js";
+import { numberStepper } from "./ui.js";
 const COMPONENT_DEFAULTS = {
     renderer: {
         size: { x: 5, y: 5 },
@@ -21,6 +22,42 @@ const COMPONENT_DEFAULTS = {
         shapes: []
     }
 };
+
+const COMPONENT_COLORS = {
+    renderer: "#3b6ea5",
+    visual: "#7a4fa3",
+    Collider: "#a34f4f"
+};
+
+const COMPONENT_LABELS = {
+    renderer: "Renderer",
+    visual: "Visual",
+    Collider: "Collider"
+};
+
+const ICON_BASE = "frontend/assets/a/icons/";
+const ICON_COLLAPSED = ICON_BASE + "right.png";
+const ICON_EXPANDED = ICON_BASE + "down.png";
+
+function darkenColor(hex, amount) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.max(0, Math.floor(((n >> 16) & 0xff) * (1 - amount)));
+    const g = Math.max(0, Math.floor(((n >> 8) & 0xff) * (1 - amount)));
+    const b = Math.max(0, Math.floor((n & 0xff) * (1 - amount)));
+    return "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
+}
+
+function lightenColor(hex, amount) {
+    const n = parseInt(hex.slice(1), 16);
+    const r0 = (n >> 16) & 0xff;
+    const g0 = (n >> 8) & 0xff;
+    const b0 = n & 0xff;
+    const r = Math.min(255, Math.floor(r0 + (255 - r0) * amount));
+    const g = Math.min(255, Math.floor(g0 + (255 - g0) * amount));
+    const b = Math.min(255, Math.floor(b0 + (255 - b0) * amount));
+    return "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
+}
+
 function compositeSpriteFromRenderer(rendererP) {
     if (!rendererP) return null;
     const W = Math.max(1, Math.floor(rendererP.size?.x ?? 5));
@@ -56,6 +93,84 @@ function compositeSpriteFromRenderer(rendererP) {
     cctx.putImageData(imgd, 0, 0);
     return c;
 }
+
+function compositeColliderPreview(rendererP, colliderP) {
+    if (!rendererP) return null;
+    const W = Math.max(1, Math.floor(rendererP.size?.x ?? 5));
+    const H = Math.max(1, Math.floor(rendererP.size?.y ?? 5));
+    const SCALE = 64;
+    const CW = W * SCALE;
+    const CH = H * SCALE;
+
+    const c = document.createElement("canvas");
+    c.width = CW;
+    c.height = CH;
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            let emptycol = "#bfbfbf";
+            if (((Math.floor(x / 4) + Math.floor(y / 4) + 1) % 2) == 0) emptycol = "#e8e8e8";
+            ctx.fillStyle = emptycol;
+            ctx.fillRect(x * SCALE, y * SCALE, SCALE, SCALE);
+        }
+    }
+
+    const sprite = compositeSpriteFromRenderer(rendererP);
+    if (sprite) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(sprite, 0, 0, CW, CH);
+    }
+
+    if (!colliderP || !Array.isArray(colliderP.shapes)) return c;
+
+    const MIN_DIM = Math.min(CW, CH);
+    const lw = Math.max(2, MIN_DIM * 0.012);
+    const handleR = Math.max(3, MIN_DIM * 0.022);
+
+    for (const shape of colliderP.shapes) {
+        if (!shape || typeof shape !== "object") continue;
+
+        if (shape.type === "polygon" && Array.isArray(shape.points) && shape.points.length >= 2) {
+            ctx.beginPath();
+            shape.points.forEach((pt, i) => {
+                const wx = pt.x * CW;
+                const wy = pt.y * CH;
+                if (i === 0) ctx.moveTo(wx, wy);
+                else ctx.lineTo(wx, wy);
+            });
+            ctx.closePath();
+            ctx.fillStyle = "rgba(255,255,255,0.18)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(0,0,0,0.65)";
+            ctx.lineWidth = lw * 2.5;
+            ctx.stroke();
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = lw;
+            ctx.stroke();
+
+        } else if (shape.type === "circle" && shape.center && typeof shape.radius === "number") {
+            const cx = shape.center.x * CW;
+            const cy = shape.center.y * CH;
+            const rad = shape.radius * Math.min(W, H) * SCALE;
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(255,255,255,0.18)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(0,0,0,0.65)";
+            ctx.lineWidth = lw * 2.5;
+            ctx.stroke();
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = lw;
+            ctx.stroke();
+        }
+    }
+
+    return c;
+}
+
 function showPopupAtBottom(options) {
     document.getElementById("cell-action-popup")?.remove();
     document.getElementById("cell-action-overlay")?.remove();
@@ -111,7 +226,9 @@ function makeDotsButton(onclick) {
 export function initEntityEditor(entityName) {
     const title = document.getElementById("e-entity-name");
     const main = document.getElementById("e-entity-edit");
-
+    main.style.padding = "12px";
+    title.style.padding = "12px";
+    title.style.marginBottom = "0"
     if (!title || !main) {
         console.error("entity editor HTML elements not found");
         return;
@@ -131,6 +248,9 @@ export function initEntityEditor(entityName) {
     if (!entity.components) {
         entity.components = [];
     }
+
+    const collapsedMap = new WeakMap();
+
     function save() {
         game.entities[entityName] = entity;
         delete spritecache[entityName];
@@ -165,6 +285,7 @@ export function initEntityEditor(entityName) {
 
         wrapper.appendChild(input);
         parent.appendChild(wrapper);
+
         return input;
     }
 
@@ -198,10 +319,12 @@ export function initEntityEditor(entityName) {
         canvas.height = Math.max(1, size.y);
 
         canvas.className = "entity-sprite-preview";
-        canvas.style.width = "128px";
-        canvas.style.height = "128px";
+        canvas.style.width = "100%";
+        canvas.style.aspectRatio = "1 / 1";
+        canvas.style.height = "auto";
         canvas.style.imageRendering = "pixelated";
         canvas.style.objectFit = "contain";
+        canvas.style.display = "block";
         canvas.style.cursor = "pointer";
 
         const ctx = canvas.getContext("2d");
@@ -227,63 +350,186 @@ export function initEntityEditor(entityName) {
         return canvas;
     }
 
-        function renderCollider(card, component) {
+    function renderRenderer(card, component) {
         const p = component.p;
 
-        if (!p.shapes) p.shapes = [];
-
-        card.appendChild(el("h4", "", "Collision shapes"));
-
-        const editBtn = el("button", "btn", "Open collider editor");
-        editBtn.style.marginBottom = "8px";
-        editBtn.onclick = () => {
-            const renderer = entity.components.find(c => c.type === "renderer");
-            const spriteSize = renderer?.p?.size ?? { x: 5, y: 5 };
-            const spriteCanvas = compositeSpriteFromRenderer(renderer?.p);
-            collider_editor(p, spriteSize, spriteCanvas, (newP) => {
-                p.shapes = newP.shapes;
+        if (!p.size) p.size = { x: 5, y: 5 };
+        if (!p.mode) p.mode = "loop";
+        if (p.fps === undefined) p.fps = 8;
+        if (p.initialFrame === undefined) p.initialFrame = 0;
+        if (p.endFrame === undefined) p.endFrame = -1;
+        if (!p.layers) {
+            if (p.img !== undefined) {
+                p.layers = [{ frames: [p.img] }];
+                delete p.img;
+            } else {
+                p.layers = [{ frames: [""] }];
+            }
+        }
+        const spriteSection = el("div", "component-field");
+        spriteSection.appendChild(el("label", "component-label", "Sprite:"));
+        spriteSection.appendChild(el("br", "", ""));
+        const previewButton = el("button", "btn sprite-edit-button");
+        previewButton.type = "button";
+        previewButton.title = "click to edit sprite & frames";
+        previewButton.style.width = "100%";
+        previewButton.style.maxWidth = "320px";
+        previewButton.style.margin = "0";
+        previewButton.style.display = "block";
+        previewButton.style.padding = "8px";
+        previewButton.style.boxSizing = "border-box";
+        function makeCompositePreview() {
+            return compositeSpriteFromRenderer(p);
+        }
+        function updatePreview() {
+            const c = makeCompositePreview();
+            if (c) {
+                c.style.width = "100%";
+                c.style.aspectRatio = "1 / 1";
+                c.style.height = "auto";
+                c.style.display = "block";
+                c.style.imageRendering = "pixelated";
+            }
+            previewButton.replaceChildren(c);
+        }
+        previewButton.onclick = () => {
+            sprite_editor(p, (newP) => {
+                p.size = newP.size;
+                p.layers = newP.layers;
+                if (newP.mode !== undefined) p.mode = newP.mode;
+                if (newP.fps !== undefined) p.fps = newP.fps;
+                if (newP.initialFrame !== undefined) p.initialFrame = newP.initialFrame;
+                if (newP.endFrame !== undefined) p.endFrame = newP.endFrame;
                 save();
-                render();
+                updatePreview();
+                syncModeUI();
             });
         };
-        card.appendChild(editBtn);
 
-        jsonField(card, "Shapes", p.shapes, value => {
-            p.shapes = value;
-        });
+        spriteSection.appendChild(previewButton);
+        spriteSection.appendChild(el("br", "", ""));
+        const totalFrames = Math.max(1, ...p.layers.map(l => l.frames.length));
 
-        const addPolygon = el("button", "btn", "+ Polygon");
+        card.appendChild(spriteSection);
+        updatePreview();
+        const size = el("div", "component-object");
+        size.appendChild(el("h4", "bold bigger margin-8 nomarg-x", "Sprite size:"));
+        function inlineField(labelText, initial, onChange) {
+            const wrap = el("div", "");
+            wrap.style.display = "flex";
+            wrap.style.alignItems = "center";
+            wrap.style.gap = "6px";
+            wrap.style.flex = "1 1 0";
+            wrap.style.minWidth = "0";
 
-        addPolygon.onclick = () => {
-            p.shapes.push({
-                type: "polygon",
-                points: [
-                    { x: 0, y: 0 },
-                    { x: 1, y: 0 },
-                    { x: 1, y: 1 },
-                    { x: 0, y: 1 }
-                ]
-            });
+            const lbl = el("label", "component-label", labelText);
+            lbl.style.margin = "0";
+            lbl.style.whiteSpace = "nowrap";
 
+            const inp = el("input", "inp");
+            inp.type = "number";
+            inp.value = initial;
+            inp.style.flex = "1 1 0";
+            inp.style.minWidth = "0";
+            inp.style.boxSizing = "border-box";
+            inp.oninput = () => onChange(inp.value);
+
+            wrap.appendChild(lbl);
+            wrap.appendChild(inp);
+            return wrap;
+        }
+
+        const modeSection = el("div", "component-object");
+        modeSection.appendChild(el("h4", "bigger bold margin-8 nomarg-x", "Playback:"));
+        const modeName = "renderer-mode-" + Math.random().toString(36).slice(2, 9);
+        const switcher = el("div", "switcher");
+        const modeRadios = {};
+
+        for (const m of ["still", "loop", "once"]) {
+            const id = modeName + "-" + m;
+
+            const radio = el("input", "");
+            radio.type = "radio";
+            radio.name = modeName;
+            radio.id = id;
+            radio.value = m;
+            if (p.mode === m) radio.checked = true;
+            radio.onchange = () => {
+                if (radio.checked) {
+                    p.mode = m;
+                    save();
+                }
+            };
+            modeRadios[m] = radio;
+            const lbl = el("label", "");
+            lbl.htmlFor = id;
+            lbl.textContent = m;
+            switcher.appendChild(radio);
+            switcher.appendChild(lbl);
+        }
+        modeSection.appendChild(switcher);
+        function syncModeUI() {
+            const r = modeRadios[p.mode];
+            if (r) r.checked = true;
+        }
+        function rowField(labelText, initial, onChange) {
+            const row = el("div", "");
+            row.style.display = "flex";
+            row.style.alignItems = "center";
+            row.style.justifyContent = "space-between";
+            row.style.gap = "8px";
+            row.style.margin = "6px 0";
+
+            const lbl = el("label", "component-label", labelText);
+            lbl.style.margin = "0";
+            lbl.style.whiteSpace = "nowrap";
+
+            const inp = el("input", "inp");
+            inp.type = "number";
+            inp.value = initial;
+            inp.style.width = "7em";
+            inp.style.flex = "0 0 auto";
+            inp.style.boxSizing = "border-box";
+            inp.oninput = () => onChange(inp.value);
+
+            row.appendChild(lbl);
+            row.appendChild(inp);
+            return row;
+        }
+
+        numberStepper(modeSection, "FPS", p.fps, v => {
+            p.fps = Math.max(1, Math.floor(v) || 8);
             save();
-            render();
-        };
+        }, { min: 1, step: 1 });
 
-        const addCircle = el("button", "btn", "+ Circle");
+        modeSection.appendChild(rowField("Initial frame", p.initialFrame, v => {
+            p.initialFrame = Math.max(0, Math.floor(Number(v) || 0));
+        }));
 
-        addCircle.onclick = () => {
-            p.shapes.push({
-                type: "circle",
-                center: { x: 0.5, y: 0.5 },
-                radius: 0.2
-            });
+        modeSection.appendChild(rowField("End frame (-1 = last)", p.endFrame, v => {
+            let n = Math.floor(Number(v));
+            if (isNaN(n) || n < -1) n = -1;
+            p.endFrame = n;
+        }));
+        card.appendChild(modeSection);
+        const sizeRow = el("div", "");
+        sizeRow.style.display = "flex";
+        sizeRow.style.gap = "12px";
+        sizeRow.style.alignItems = "center";
 
-            save();
-            render();
-        };
+        sizeRow.appendChild(inlineField("Width:", p.size.x, v => {
+            p.size.x = v;
+            updatePreview();
+        }));
+        sizeRow.appendChild(inlineField("Height:", p.size.y, v => {
+            p.size.y = v;
+            updatePreview();
+        }));
 
-        card.appendChild(addPolygon);
-        card.appendChild(addCircle);
+        size.appendChild(sizeRow);
+        card.appendChild(el("hr", "margin-8 nomarg-y"))
+        card.appendChild(size);
+        
     }
 
     function renderVisual(card, component) {
@@ -295,50 +541,53 @@ export function initEntityEditor(entityName) {
 
         if (!p.shapes) p.shapes = [];
 
-        card.appendChild(el("h4", "", "Collision shapes"));
+        card.appendChild(el("h4", "", "Collision shapes:"));
 
-        jsonField(card, "Shapes", p.shapes, value => {
-            p.shapes = value;
-        });
+        const previewButton = el("button", "btn sprite-edit-button");
+        previewButton.type = "button";
+        previewButton.title = "click to open collider editor";
+        previewButton.style.width = "100%";
+        previewButton.style.maxWidth = "320px";
+        previewButton.style.margin = "0";
+        previewButton.style.display = "block";
+        previewButton.style.padding = "8px";
+        previewButton.style.boxSizing = "border-box";
 
-        const addPolygon = el("button", "btn", "+ Polygon");
+        function updateColliderPreview() {
+            const rendererP = entity.components.find(c => c.type === "renderer")?.p;
+            const c = compositeColliderPreview(rendererP, p);
+            if (c) {
+                c.style.width = "100%";
+                c.style.aspectRatio = "1 / 1";
+                c.style.height = "auto";
+                c.style.display = "block";
+                c.style.imageRendering = "pixelated";
+            }
+            previewButton.replaceChildren(c);
+        }
 
-        addPolygon.onclick = () => {
-            p.shapes.push({
-                type: "polygon",
-                points: [
-                    { x: 0, y: 0 },
-                    { x: 1, y: 0 },
-                    { x: 1, y: 1 },
-                    { x: 0, y: 1 }
-                ]
+        updateColliderPreview();
+
+        previewButton.onclick = () => {
+            const rendererP = entity.components.find(c => c.type === "renderer")?.p;
+            const spriteSize = rendererP?.size ?? { x: 5, y: 5 };
+            const spriteCanvas = compositeSpriteFromRenderer(rendererP);
+            collider_editor(p, spriteSize, spriteCanvas, (newP) => {
+                p.shapes = newP.shapes;
+                save();
+                render();
             });
-
-            save();
-            render();
         };
 
-        const addCircle = el("button", "btn", "+ Circle");
-
-        addCircle.onclick = () => {
-            p.shapes.push({
-                type: "circle",
-                center: { x: 0.5, y: 0.5 },
-                radius: 0.2
-            });
-
-            save();
-            render();
-        };
-
-        card.appendChild(addPolygon);
-        card.appendChild(addCircle);
+        card.appendChild(previewButton);
     }
 
     function render() {
         main.innerHTML = "";
 
-        main.appendChild(el("h2", "", "Components"));
+        main.appendChild(el("h2", "nomarg-y", "Components"));
+
+        let lastRenderedComponent = null;
 
         entity.components.forEach((component, index) => {
             if (!component.p) {
@@ -347,14 +596,66 @@ export function initEntityEditor(entityName) {
             if (["visual"].includes(component.type)){
                 return ;
             }
-            const card = el("div", "card");
+            const card = el("div", "");
+            const prevCollapsed = lastRenderedComponent ? !!collapsedMap.get(lastRenderedComponent) : false;
+            card.style.marginTop = prevCollapsed ? "0px" : "24px";
+            lastRenderedComponent = component;
             const header = el("div", "header");
-
+            const body = el("div", "");
             if (component.type !== "visual") {
-                header.appendChild(el("h3", "", component.type));
+                const baseColor = COMPONENT_COLORS[component.type] || "#444444";
+                header.style.background = baseColor;
+                header.style.borderTop = "4px solid " + darkenColor(baseColor, 0.45);
+                header.style.borderBottom = "1px solid " + lightenColor(baseColor, 0.35);
+                header.style.color = "#ffffff";
+                header.style.paddingTop = "3px";
+                header.style.paddingBottom = "3px";
+                header.style.paddingLeft = "10px";
+                header.style.paddingRight = "10px";
+                header.style.marginLeft = "-12px";
+                header.style.marginRight = "-12px";
+                header.style.marginBottom = "12px";
+                header.style.borderRadius = "0";
+                header.style.display = "flex";
+                header.style.alignItems = "center";
+                header.style.justifyContent = "space-between";
+                header.style.gap = "8px";
+                header.style.boxSizing = "border-box";
+                header.style.cursor = "pointer";
+
+                const left = el("div", "");
+                left.style.display = "flex";
+                left.style.alignItems = "center";
+                left.style.gap = "8px";
+                left.style.minWidth = "0";
+
+                const isCollapsed = !!collapsedMap.get(component);
+                const arrow = document.createElement("img");
+                arrow.src = isCollapsed ? ICON_COLLAPSED : ICON_EXPANDED;
+                arrow.alt = isCollapsed ? "collapsed" : "expanded";
+                arrow.draggable = false;
+                arrow.style.width = "14px";
+                arrow.style.height = "14px";
+                arrow.style.flex = "0 0 auto";
+                arrow.style.objectFit = "contain";
+                arrow.style.display = "block";
+                arrow.style.pointerEvents = "none";
+                arrow.style.imageRendering = "pixelated";
+                left.appendChild(arrow);
+
+                const heading = el("h3", "", COMPONENT_LABELS[component.type] || component.type);
+                heading.style.margin = "0";
+                heading.style.color = "#ffffff";
+                heading.style.fontSize = "13px";
+                heading.style.lineHeight = "1.2";
+                left.appendChild(heading);
+
+                header.appendChild(left);
+
                 if (!["renderer"].includes(component.type)){
                     const remove = el("button", "btn", "Delete");
-                        remove.onclick = () => {
+                        remove.onclick = (e) => {
+                        e.stopPropagation();
                         entity.components.splice(index, 1);
                         save();
                         render();
@@ -363,26 +664,34 @@ export function initEntityEditor(entityName) {
                     header.appendChild(remove);
                 }
 
+                body.style.display = isCollapsed ? "none" : "block";
+
+                header.onclick = () => {
+                    const nowCollapsed = !collapsedMap.get(component);
+                    collapsedMap.set(component, nowCollapsed);
+                    render();
+                };
 
             }
 
             card.appendChild(header);
+            card.appendChild(body);
 
             switch (component.type) {
                 case "renderer":
-                    renderRenderer(card, component);
+                    renderRenderer(body, component);
                     break;
 
                 case "visual":
-                    renderVisual(card, component);
+                    renderVisual(body, component);
                     break;
 
                 case "Collider":
-                    renderCollider(card, component);
+                    renderCollider(body, component);
                     break;
 
                 default:
-                    card.appendChild(
+                    body.appendChild(
                         el("p", "component-info",
                             "no editor defined for this component")
                     );
@@ -431,6 +740,5 @@ export function initEntityEditor(entityName) {
 
         save();
     }
-
     render();
 }

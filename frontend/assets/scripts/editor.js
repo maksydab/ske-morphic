@@ -12,7 +12,7 @@ import {
   getentitysprite
 } from "./entities.js";
 
-import { initCanvas } from "./canvas.js";
+import { initCanvas, placeentityatpixel } from "./canvas.js";
 import { initEntityEditor } from "./entity_editor.js";
 
 export function switcharoo(i) {
@@ -33,6 +33,16 @@ export function switcharoo(i) {
   if (i === 3) {
     window.dispatchEvent(new Event("resize"));
   }
+}
+export function toggleSidebar(force) {
+  const sb = document.getElementById('list-of-en');
+  const bd = document.getElementById('sidebar-backdrop');
+  if (!sb) return;
+  const open = typeof force === 'boolean'
+    ? force
+    : !sb.classList.contains('open');
+  sb.classList.toggle('open', open);
+  if (bd) bd.classList.toggle('open', open);
 }
 
 export function rundisc() {
@@ -66,11 +76,13 @@ export function rundisc() {
 
   tryload();
 }
+window.toggleSidebar = toggleSidebar;
 window.switcharoo = switcharoo;
 window.addentity = addentity;
 window.selectentity = selectentity;
 window.rundisc = rundisc;
 window.game = game;
 window.getentitysprite = getentitysprite;
+window.placeentityatpixel = placeentityatpixel;
 window.current_panel=0;
 initCanvas();

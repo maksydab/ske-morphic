@@ -66,12 +66,12 @@ function getinstcenter(inst) {
   );
 }
 
-function getselectionhandle(inst, mx, my) {
+function getselectionhandle(inst, mx, my, touchmode) {
   const local = getlocalmouse(inst, mx, my);
   const scale = getviewport().unit * editorState.camera.z;
   const w = inst.p.w * scale;
   const h = inst.p.h * scale;
-  const hit = 10;
+  const hit = touchmode ? 24 : 10;
 
   if (
     Math.abs(local.x) <= hit &&
@@ -172,29 +172,26 @@ function drawselectedcollider() {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate((inst.p.r || 0) * Math.PI / 180);
-  ctx.strokeStyle = "#11ff00";
-  ctx.fillStyle = "#11ff00";
-  ctx.lineWidth = 2;
 
   for (const shape of collider.shapes) {
+    let path = null;
+
     if (shape.type === "polygon") {
       if (!Array.isArray(shape.points) || shape.points.length < 3) {
         continue;
       }
 
-      ctx.beginPath();
+      path = new Path2D();
 
       shape.points.forEach((point, i) => {
         const x = (point.x - 0.5) * w;
         const y = (point.y - 0.5) * h;
 
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (i === 0) path.moveTo(x, y);
+        else path.lineTo(x, y);
       });
 
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      path.closePath();
     }
 
     else if (shape.type === "circle") {
@@ -204,16 +201,36 @@ function drawselectedcollider() {
 
       const x = (shape.center.x - 0.5) * w;
       const y = (shape.center.y - 0.5) * h;
-      const radius = shape.radius * Math.min(
-        Math.abs(w),
-        Math.abs(h)
-      );
+      const rx = shape.radius * Math.abs(w);
+      const ry = shape.radius * Math.abs(h);
 
+      path = new Path2D();
+      path.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    }
+
+    if (!path) continue;
+
+    ctx.save();
+    ctx.clip(path);
+
+    ctx.strokeStyle = "rgb(255, 255, 255)";
+    ctx.lineWidth = 2;
+
+    const bound = Math.max(Math.abs(w), Math.abs(h)) + 100;
+    const spacing = 8;
+
+    for (let d = -2 * bound; d < bound; d += spacing) {
       ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(d, -bound);
+      ctx.lineTo(d + 2 * bound, bound);
       ctx.stroke();
     }
+
+    ctx.restore();
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.stroke(path);
   }
 
   ctx.restore();
@@ -349,8 +366,6 @@ function renderr() {
         ctx.fillStyle = "#ff492b";
         ctx.fillRect(topleft.x, topleft.y, wpx, hpx);
       }
-
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
   }
   drawselectedcollider();
@@ -369,6 +384,86 @@ function resizecanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
+export function placeentityatpixel(entityname, mx, my) {
+  if (!entityname || !game.entities[entityname]) return;
+
+  const worldpos = pixeltoworld(mx, my);
+
+  game.scene.push({
+    "t": entityname,
+    "p": {
+      "x": worldpos.x - 0.5,
+      "y": worldpos.y - 0.5,
+      "w": 1,
+      "h": 1,
+      "r": 0
+    }
+  });
+}
+
+function applyresize(ti, mx, my) {
+  const inst = game.scene[ti.index];
+  if (!inst) return;
+
+  const angle = -ti.rotation * Math.PI / 180;
+
+  const dx = mx - ti.center.x;
+  const dy = my - ti.center.y;
+
+  const localX = dx * Math.cos(angle) - dy * Math.sin(angle);
+  const localY = dx * Math.sin(angle) + dy * Math.cos(angle);
+
+  const scale = getviewport().unit * editorState.camera.z;
+
+  let left = -ti.w / 2;
+  let right = ti.w / 2;
+  let top = -ti.h / 2;
+  let bottom = ti.h / 2;
+
+  const handle = ti.handle;
+
+  if (handle.x === -1) left = localX / scale;
+  if (handle.x === 1) right = localX / scale;
+  if (handle.y === -1) top = localY / scale;
+  if (handle.y === 1) bottom = localY / scale;
+
+  const minSize = 0.1;
+
+  if (right - left < minSize) {
+    if (handle.x === -1) left = right - minSize;
+    else right = left + minSize;
+  }
+
+  if (bottom - top < minSize) {
+    if (handle.y === -1) top = bottom - minSize;
+    else bottom = top + minSize;
+  }
+
+  const newWidth = right - left;
+  const newHeight = bottom - top;
+
+  const worldCenter = pixeltoworld(ti.center.x, ti.center.y);
+
+  const localCenterX = (left + right) / 2;
+  const localCenterY = (top + bottom) / 2;
+
+  const rotation = ti.rotation * Math.PI / 180;
+
+  const offsetX =
+    localCenterX * Math.cos(rotation) -
+    localCenterY * Math.sin(rotation);
+
+  const offsetY =
+    localCenterX * Math.sin(rotation) +
+    localCenterY * Math.cos(rotation);
+
+  inst.p.w = newWidth;
+  inst.p.h = newHeight;
+
+  inst.p.x = worldCenter.x + offsetX - newWidth / 2;
+  inst.p.y = worldCenter.y + offsetY - newHeight / 2;
+}
+
 export function initCanvas() {
   cnv = document.getElementById("editor-canvas");
   ctx = cnv.getContext("2d");
@@ -382,6 +477,10 @@ export function initCanvas() {
   requestAnimationFrame(renderr);
 
   cnv.addEventListener("mousedown", (e) => {
+    if (window.__suppresscanvasclickuntil && Date.now() < window.__suppresscanvasclickuntil) {
+      return;
+    }
+
     if (e.button === 1) {
       e.preventDefault();
 
@@ -539,68 +638,7 @@ export function initCanvas() {
 
         inst.p.r = editorState.dragstart.rotation + delta * 180 / Math.PI;
       } else if (editorState.dragmode === "resize") {
-        const inst = game.scene[editorState.dragstart.index];
-
-        const angle = -editorState.dragstart.rotation * Math.PI / 180;
-
-        const dx = mouse.x - editorState.dragstart.center.x;
-        const dy = mouse.y - editorState.dragstart.center.y;
-
-        const localX = dx * Math.cos(angle) - dy * Math.sin(angle);
-        const localY = dx * Math.sin(angle) + dy * Math.cos(angle);
-
-        const scale = getviewport().unit * editorState.camera.z;
-
-        let left = -editorState.dragstart.w / 2;
-        let right = editorState.dragstart.w / 2;
-        let top = -editorState.dragstart.h / 2;
-        let bottom = editorState.dragstart.h / 2;
-
-        const handle = editorState.dragstart.handle;
-
-        if (handle.x === -1) left = localX / scale;
-        if (handle.x === 1) right = localX / scale;
-        if (handle.y === -1) top = localY / scale;
-        if (handle.y === 1) bottom = localY / scale;
-
-        const minSize = 0.1;
-
-        if (right - left < minSize) {
-          if (handle.x === -1) left = right - minSize;
-          else right = left + minSize;
-        }
-
-        if (bottom - top < minSize) {
-          if (handle.y === -1) top = bottom - minSize;
-          else bottom = top + minSize;
-        }
-
-        const newWidth = right - left;
-        const newHeight = bottom - top;
-
-        const worldCenter = pixeltoworld(
-          editorState.dragstart.center.x,
-          editorState.dragstart.center.y
-        );
-
-        const localCenterX = (left + right) / 2;
-        const localCenterY = (top + bottom) / 2;
-
-        const rotation = editorState.dragstart.rotation * Math.PI / 180;
-
-        const offsetX =
-          localCenterX * Math.cos(rotation) -
-          localCenterY * Math.sin(rotation);
-
-        const offsetY =
-          localCenterX * Math.sin(rotation) +
-          localCenterY * Math.cos(rotation);
-
-        inst.p.w = newWidth;
-        inst.p.h = newHeight;
-
-        inst.p.x = worldCenter.x + offsetX - newWidth / 2;
-        inst.p.y = worldCenter.y + offsetY - newHeight / 2;
+        applyresize(editorState.dragstart, mouse.x, mouse.y);
       }
 
       e.preventDefault();
@@ -641,23 +679,256 @@ export function initCanvas() {
     e.preventDefault();
 
     const entityname = e.dataTransfer.getData("entity");
-
-    if (!entityname || !game.entities[entityname]) return;
-
     const rect = cnv.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const worldpos = pixeltoworld(mx, my);
 
-    game.scene.push({
-      "t": entityname,
-      "p": {
-        "x": worldpos.x - 0.5,
-        "y": worldpos.y - 0.5,
-        "w": 1,
-        "h": 1,
-        "r": 90
-      }
-    });
+    placeentityatpixel(entityname, e.clientX - rect.left, e.clientY - rect.top);
   });
+
+  let touchState = null;
+  let touchInteraction = null;
+
+  function gettwofingermid(touches) {
+    return {
+      x: (touches[0].clientX + touches[1].clientX) / 2,
+      y: (touches[0].clientY + touches[1].clientY) / 2
+    };
+  }
+
+  function gettwofingerdist(touches) {
+    const dx = touches[1].clientX - touches[0].clientX;
+    const dy = touches[1].clientY - touches[0].clientY;
+    return Math.hypot(dx, dy);
+  }
+
+  cnv.addEventListener("touchstart", (e) => {
+    if (window.__suppresscanvasclickuntil && Date.now() < window.__suppresscanvasclickuntil) {
+      e.preventDefault();
+      return;
+    }
+
+    if (e.touches.length === 2) {
+      touchInteraction = null;
+      touchState = null;
+
+      e.preventDefault();
+      const mid = gettwofingermid(e.touches);
+      const rect = cnv.getBoundingClientRect();
+      touchState = {
+        startTime: Date.now(),
+        startMid: mid,
+        startDist: gettwofingerdist(e.touches),
+        moved: false,
+        startCamera: {
+          x: editorState.camera.x,
+          y: editorState.camera.y,
+          z: editorState.camera.z
+        },
+        startWorld: pixeltoworld(mid.x - rect.left, mid.y - rect.top)
+      };
+      return;
+    }
+
+    if (e.touches.length !== 1) return;
+    if (touchState) return;
+
+    e.preventDefault();
+
+    const t = e.touches[0];
+    const rect = cnv.getBoundingClientRect();
+    const mx = t.clientX - rect.left;
+    const my = t.clientY - rect.top;
+
+    if (editorState.selectedinstances.length > 0) {
+      const selectedindex = editorState.selectedinstances[0];
+      const selectedinst = game.scene[selectedindex];
+      if (selectedinst) {
+        const handle = getselectionhandle(selectedinst, mx, my, true);
+        if (handle === "rotate") {
+          const center = getinstcenter(selectedinst);
+          touchInteraction = {
+            type: "rotate",
+            index: selectedindex,
+            startangle: Math.atan2(my - center.y, mx - center.x),
+            rotation: selectedinst.p.r || 0,
+            startClientX: t.clientX,
+            startClientY: t.clientY,
+            moved: false
+          };
+          return;
+        }
+        if (handle) {
+          const center = getinstcenter(selectedinst);
+          touchInteraction = {
+            type: "resize",
+            index: selectedindex,
+            handle,
+            center,
+            x: selectedinst.p.x,
+            y: selectedinst.p.y,
+            w: selectedinst.p.w,
+            h: selectedinst.p.h,
+            rotation: selectedinst.p.r || 0,
+            startClientX: t.clientX,
+            startClientY: t.clientY,
+            moved: false
+          };
+          return;
+        }
+      }
+    }
+
+    const index = findinst(mx, my);
+    if (index !== -1) {
+      if (!editorState.selectedinstances.includes(index)) {
+        editorState.selectedinstances = [index];
+      }
+      touchInteraction = {
+        type: "move",
+        startClientX: t.clientX,
+        startClientY: t.clientY,
+        moved: false,
+        startWorld: pixeltoworld(mx, my),
+        selectionstart: editorState.selectedinstances.map(i => ({
+          index: i,
+          x: game.scene[i].p.x,
+          y: game.scene[i].p.y
+        }))
+      };
+      return;
+    }
+
+    touchInteraction = {
+      type: "pan",
+      startClientX: t.clientX,
+      startClientY: t.clientY,
+      lastClientX: t.clientX,
+      lastClientY: t.clientY,
+      moved: false
+    };
+  }, { passive: false });
+
+  cnv.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 2 && touchState) {
+      e.preventDefault();
+      const mid = gettwofingermid(e.touches);
+      const dist = gettwofingerdist(e.touches);
+
+      if (Math.hypot(mid.x - touchState.startMid.x, mid.y - touchState.startMid.y) > 10) {
+        touchState.moved = true;
+      }
+      if (Math.abs(dist - touchState.startDist) > 10) {
+        touchState.moved = true;
+      }
+      if (!touchState.moved) return;
+
+      const rect = cnv.getBoundingClientRect();
+      const mx = mid.x - rect.left;
+      const my = mid.y - rect.top;
+
+      const zoomfactor = touchState.startDist > 0 ? dist / touchState.startDist : 1;
+      editorState.camera.z = Math.max(
+        0.1,
+        Math.min(5, touchState.startCamera.z * zoomfactor)
+      );
+
+      const v = getviewport();
+      const halfBoardOffset = (v.boardSize / 2) * (1 - editorState.camera.z);
+      editorState.camera.x =
+        touchState.startWorld.x -
+        (mx - v.offsetX - halfBoardOffset) / (v.unit * editorState.camera.z);
+      editorState.camera.y =
+        touchState.startWorld.y -
+        (my - v.offsetY - halfBoardOffset) / (v.unit * editorState.camera.z);
+      return;
+    }
+
+    if (!touchInteraction) return;
+    if (e.touches.length !== 1) return;
+
+    const t = e.touches[0];
+    const rect = cnv.getBoundingClientRect();
+    const mx = t.clientX - rect.left;
+    const my = t.clientY - rect.top;
+
+    if (Math.abs(t.clientX - touchInteraction.startClientX) > 6 ||
+        Math.abs(t.clientY - touchInteraction.startClientY) > 6) {
+      touchInteraction.moved = true;
+    }
+
+    const ti = touchInteraction;
+    e.preventDefault();
+
+    if (ti.type === "move") {
+      const currentworld = pixeltoworld(mx, my);
+      const dx = currentworld.x - ti.startWorld.x;
+      const dy = currentworld.y - ti.startWorld.y;
+
+      for (const item of ti.selectionstart) {
+        const inst = game.scene[item.index];
+        if (!inst) continue;
+        inst.p.x = item.x + dx;
+        inst.p.y = item.y + dy;
+      }
+    } else if (ti.type === "rotate") {
+      const inst = game.scene[ti.index];
+      if (!inst) return;
+      const center = getinstcenter(inst);
+      const angle = Math.atan2(my - center.y, mx - center.x);
+      const delta = angle - ti.startangle;
+      inst.p.r = ti.rotation + delta * 180 / Math.PI;
+    } else if (ti.type === "resize") {
+      applyresize(ti, mx, my);
+    } else if (ti.type === "pan") {
+      const v = getviewport();
+      const dx = t.clientX - ti.lastClientX;
+      const dy = t.clientY - ti.lastClientY;
+      editorState.camera.x -= dx / (v.unit * editorState.camera.z);
+      editorState.camera.y -= dy / (v.unit * editorState.camera.z);
+      ti.lastClientX = t.clientX;
+      ti.lastClientY = t.clientY;
+    }
+  }, { passive: false });
+
+  cnv.addEventListener("touchend", (e) => {
+    if (touchState) {
+      if (e.touches.length < 2) {
+        const elapsed = Date.now() - touchState.startTime;
+        if (!touchState.moved && elapsed < 300) {
+          document.dispatchEvent(new KeyboardEvent("keydown", {
+            key: "z",
+            code: "KeyZ",
+            keyCode: 90,
+            which: 90,
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true
+          }));
+        }
+        touchState = null;
+      }
+      return;
+    }
+
+    if (!touchInteraction) return;
+    if (e.touches.length !== 0) return;
+
+    const ti = touchInteraction;
+    touchInteraction = null;
+
+    if (!ti.moved && ti.type === "pan") {
+      editorState.selectedinstances = [];
+    }
+
+    editorState.dragmode = null;
+    editorState.dragstart = null;
+    editorState.selectionstart = null;
+  }, { passive: false });
+
+  cnv.addEventListener("touchcancel", () => {
+    touchState = null;
+    touchInteraction = null;
+    editorState.dragmode = null;
+    editorState.dragstart = null;
+    editorState.selectionstart = null;
+  }, { passive: false });
 }

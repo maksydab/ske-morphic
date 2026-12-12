@@ -4,6 +4,7 @@
   }
 </style>
 <header class="flex cont y-center" style="margin-top: 0; height:48px;">
+  <button class="ibut btn margin sidebar-toggle" id="bt-entities" onclick="window.toggleSidebar()" aria-label="Toggle entities">=</button>
   <button class="ibut btn margin" id="bt-d" onclick="switcharoo(0)">D</button>
   <button class="ibut btn margin" id="bt-v" onclick="switcharoo(1)">V</button>
   <button class="ibut btn margin" id="bt-p" onclick="switcharoo(2)">E</button>
@@ -15,7 +16,7 @@
 
     <h1>entities</h1>
 
-    <div class="entity-list">
+    <div class="entity-list bg">
     </div>
     <button class="bottom btn" onclick="openPopupea()">
       Add entity

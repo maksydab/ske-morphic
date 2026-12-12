@@ -1,0 +1,130 @@
+.dropdown {
+    background-color: var(--bg);
+    border: 1px solid var(--trenary);
+    color: var(--main);
+    padding: var(--uni-padding);
+    padding-right: 32px;
+    border-radius: var(--roundness);
+    font: inherit;
+    width: 100%;
+    box-sizing: border-box;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    -webkit-user-select: none;
+    user-select: none;
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--trenary) 50%),
+        linear-gradient(135deg, var(--trenary) 50%, transparent 50%);
+    background-position:
+        calc(100% - 20px) 50%,
+        calc(100% - 15px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    background-origin: border-box;
+    background-clip: padding-box;
+}
+
+.dropdown:focus {
+    outline: 1px solid var(--trenary);
+    outline-offset: 1px;
+    border-color: var(--trenary);
+}
+
+.dropdown:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+.dropdown option {
+    background-color: var(--bg);
+    color: var(--main);
+}
+
+.dropdown option:disabled {
+    color: var(--trenary);
+}
+
+.dropdown:invalid,
+.dropdown:has(option[value=""]:checked) {
+    color: var(--trenary);
+}
+
+.switcher {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    box-sizing: border-box;
+    background-color: var(--bg);
+    border: 1px solid var(--trenary);
+    border-radius: var(--roundness);
+    color: var(--main);
+    font: inherit;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+.switcher:focus-within {
+    outline: 1px solid var(--trenary);
+    outline-offset: 1px;
+    border-color: var(--trenary);
+}
+
+.switcher input[type="radio"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.switcher label {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--uni-padding);
+    text-align: center;
+    color: var(--main);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color .12s ease, color .12s ease;
+}
+
+.switcher input+label+input+label {
+    border-left: 1px solid var(--trenary);
+}
+
+.switcher input:not(:checked)+label:hover {
+    background-color: color-mix(in srgb, var(--trenary) 15%, transparent);
+}
+
+.switcher input:checked+label {
+    background-color: var(--trenary);
+    color: var(--bg);
+}
+
+.switcher input:disabled+label {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.number-stepper input[type="number"]::-webkit-outer-spin-button,
+.number-stepper input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.number-stepper input[type="number"] {
+    -moz-appearance: textfield;
+}

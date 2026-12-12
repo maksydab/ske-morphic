@@ -4,14 +4,16 @@
 @import url("input.css");
 @import url("ske-form.css");
 @import url("card.css");
-
+@import url("dropdown.css");
 body {
   background-color: var(--bg);
   color: var(--main);
   padding: 0;
   margin: 0;
 }
-
+.bg {
+  background-color: var(--bg);
+}
 .bg-sec {
   background-color: var(--bg-secondary);
 }
@@ -29,6 +31,9 @@ body {
 
 .margin-8{
   margin:8px;
+}
+.margin-16{
+  margin:16px;
 }
 .custom-sel::selection {
   background-color: var(--accent);
@@ -103,4 +108,21 @@ body {
 .header h3 {
   margin: 0;
   line-height: 1.2;
+}
+.p-12{
+  padding:12px;
+}
+.bold{
+  font-weight: bold;
+}
+.bigger{
+  font-size: 20px;
+}
+.nomarg-x{
+  margin-left: 0;
+  margin-right: 0;
+}
+.nomarg-y{
+  margin-top: 0;
+  margin-bottom: 0;
 }
