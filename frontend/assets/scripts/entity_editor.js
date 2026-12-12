@@ -1,11 +1,15 @@
-
 import { game, palette, charset, spritecache } from "./state.js";
 import { sprite_editor } from "./editors/sprite_editor.js";
 
 const COMPONENT_DEFAULTS = {
     renderer: {
-        img: "2h2h2h2h2h2h2h2h2h2h2h2h2",
-        size: { x: 5, y: 5 }
+        size: { x: 5, y: 5 },
+        mode: "loop",
+        layers: [
+            {
+                frames: ["2h2h2h2h2h2h2h2h2h2h2h2h2"]
+            }
+        ]
     },
 
     visual: {
@@ -17,6 +21,92 @@ const COMPONENT_DEFAULTS = {
         shapes: []
     }
 };
+function compositeSpriteFromRenderer(rendererP) {
+    if (!rendererP) return null;
+    const W = Math.max(1, Math.floor(rendererP.size?.x ?? 5));
+    const H = Math.max(1, Math.floor(rendererP.size?.y ?? 5));
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const cctx = c.getContext("2d");
+    const imgd = cctx.createImageData(W, H);
+    const pixels = new Array(W * H).fill(-1);
+
+    const layers = rendererP.layers ||
+        (rendererP.img !== undefined ? [{ frames: [rendererP.img] }] : [{ frames: [""] }]);
+
+    for (const layer of layers) {
+        let f = layer.frames?.[0];
+        if (f === "?") f = "";
+        if (!f) continue;
+        for (let i = 0; i < f.length && i < W * H; i++) {
+            const idx = charset.indexOf(f[i]);
+            if (idx >= 0 && idx < palette.length) pixels[i] = idx;
+        }
+    }
+    for (let i = 0; i < pixels.length; i++) {
+        const o = i * 4;
+        if (pixels[i] < 0) { imgd.data[o + 3] = 0; continue; }
+        const hex = palette[pixels[i]];
+        imgd.data[o] = parseInt(hex.slice(1, 3), 16);
+        imgd.data[o + 1] = parseInt(hex.slice(3, 5), 16);
+        imgd.data[o + 2] = parseInt(hex.slice(5, 7), 16);
+        imgd.data[o + 3] = 255;
+    }
+    cctx.putImageData(imgd, 0, 0);
+    return c;
+}
+function showPopupAtBottom(options) {
+    document.getElementById("cell-action-popup")?.remove();
+    document.getElementById("cell-action-overlay")?.remove();
+
+    const overlay = document.createElement("div");
+    overlay.id = "cell-action-overlay";
+    overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:999;";
+
+    const popup = document.createElement("div");
+    popup.id = "cell-action-popup";
+    popup.style.cssText = "position:fixed;bottom:0;left:0;width:100%;max-height:60vh;overflow-y:auto;background:#1e1f22;color:#fff;padding:20px;box-sizing:border-box;border-radius:20px 20px 0 0;z-index:1000;transform:translateY(100%);transition:transform 0.3s ease;display:flex;flex-direction:column;gap:8px;";
+
+    const title = document.createElement("h2");
+    title.textContent = "Actions";
+    title.style.cssText = "margin:0 0 8px 0;font-size:16px;";
+    popup.appendChild(title);
+
+    function closePopup() {
+        popup.style.transform = "translateY(100%)";
+        overlay.style.background = "rgba(0,0,0,0)";
+        setTimeout(() => { popup.remove(); overlay.remove(); }, 300);
+    }
+
+    for (const opt of options) {
+        const btn = document.createElement("button");
+        btn.className = "btn";
+        btn.textContent = opt.label;
+        btn.style.cssText = "width:100%;text-align:left;padding:12px;";
+        btn.onclick = () => {
+            opt.onclick();
+            closePopup();
+        };
+        popup.appendChild(btn);
+    }
+
+    overlay.onclick = closePopup;
+
+    document.body.appendChild(overlay);
+    document.body.appendChild(popup);
+    void popup.offsetWidth;
+    popup.style.transform = "translateY(0)";
+}
+
+function makeDotsButton(onclick) {
+    const btn = document.createElement("button");
+    btn.className = "dots-btn";
+    btn.style.cssText = "position:absolute;bottom:2px;right:2px;width:18px;height:18px;background:rgba(0,0,0,0.75);border:none;border-radius:3px;color:#fff;font-size:12px;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;";
+    btn.textContent = "⋮";
+    btn.onclick = onclick;
+    return btn;
+}
 
 export function initEntityEditor(entityName) {
     const title = document.getElementById("e-entity-name");
@@ -59,7 +149,7 @@ export function initEntityEditor(entityName) {
     function inputField(parent, label, value, callback, type = "text") {
         const wrapper = el("div", "component-field");
         wrapper.appendChild(el("label", "component-label", label));
-
+        wrapper.appendChild(el("br","",""))
         const input = el("input", "inp");
         input.type = type;
         input.value = value ?? "";
@@ -75,7 +165,6 @@ export function initEntityEditor(entityName) {
 
         wrapper.appendChild(input);
         parent.appendChild(wrapper);
-
         return input;
     }
 
@@ -138,61 +227,63 @@ export function initEntityEditor(entityName) {
         return canvas;
     }
 
-    function renderRenderer(card, component) {
+        function renderCollider(card, component) {
         const p = component.p;
 
-        if (!p.size) p.size = { x: 5, y: 5 };
-        if (p.img === undefined) p.img = "";
+        if (!p.shapes) p.shapes = [];
 
-        const spriteSection = el("div", "component-field");
+        card.appendChild(el("h4", "", "Collision shapes"));
 
-        spriteSection.appendChild(
-            el("label", "component-label", "Sprite")
-        );
-
-        const spriteButton = el("button", "btn sprite-edit-button");
-        spriteButton.type = "button";
-        spriteButton.title = "click to edit sprite";
-
-        const preview = makeSpritePreview(p.img, p.size);
-        spriteButton.appendChild(preview);
-
-        const hint = el("span", "component-info", "click to edit sprite");
-
-        spriteSection.appendChild(spriteButton);
-        spriteSection.appendChild(hint);
-
-        spriteButton.onclick = () => {
-            sprite_editor((newSprite) => {
-                if (typeof newSprite !== "string") return;
-                p.img = newSprite;
+        const editBtn = el("button", "btn", "Open collider editor");
+        editBtn.style.marginBottom = "8px";
+        editBtn.onclick = () => {
+            const renderer = entity.components.find(c => c.type === "renderer");
+            const spriteSize = renderer?.p?.size ?? { x: 5, y: 5 };
+            const spriteCanvas = compositeSpriteFromRenderer(renderer?.p);
+            collider_editor(p, spriteSize, spriteCanvas, (newP) => {
+                p.shapes = newP.shapes;
                 save();
-                const newPreview = makeSpritePreview(p.img, p.size);
-                spriteButton.replaceChildren(newPreview);
+                render();
             });
         };
+        card.appendChild(editBtn);
 
-        card.appendChild(spriteSection);
+        jsonField(card, "Shapes", p.shapes, value => {
+            p.shapes = value;
+        });
 
-        const size = el("div", "component-object");
-        size.appendChild(el("h4", "", "Sprite size"));
+        const addPolygon = el("button", "btn", "+ Polygon");
 
-        inputField(size, "Width", p.size.x, value => {
-            p.size.x = value;
-            updateSpritePreview();
-        }, "number");
+        addPolygon.onclick = () => {
+            p.shapes.push({
+                type: "polygon",
+                points: [
+                    { x: 0, y: 0 },
+                    { x: 1, y: 0 },
+                    { x: 1, y: 1 },
+                    { x: 0, y: 1 }
+                ]
+            });
 
-        inputField(size, "Height", p.size.y, value => {
-            p.size.y = value;
-            updateSpritePreview();
-        }, "number");
+            save();
+            render();
+        };
 
-        function updateSpritePreview() {
-            const newPreview = makeSpritePreview(p.img, p.size);
-            spriteButton.replaceChildren(newPreview);
-        }
+        const addCircle = el("button", "btn", "+ Circle");
 
-        card.appendChild(size);
+        addCircle.onclick = () => {
+            p.shapes.push({
+                type: "circle",
+                center: { x: 0.5, y: 0.5 },
+                radius: 0.2
+            });
+
+            save();
+            render();
+        };
+
+        card.appendChild(addPolygon);
+        card.appendChild(addCircle);
     }
 
     function renderVisual(card, component) {
@@ -253,22 +344,26 @@ export function initEntityEditor(entityName) {
             if (!component.p) {
                 component.p = {};
             }
-
-            const card = el("div", "component-card");
-            const header = el("div", "component-header");
+            if (["visual"].includes(component.type)){
+                return ;
+            }
+            const card = el("div", "card");
+            const header = el("div", "header");
 
             if (component.type !== "visual") {
                 header.appendChild(el("h3", "", component.type));
+                if (!["renderer"].includes(component.type)){
+                    const remove = el("button", "btn", "Delete");
+                        remove.onclick = () => {
+                        entity.components.splice(index, 1);
+                        save();
+                        render();
+                    };
 
-                const remove = el("button", "btn ghost-btn", "Delete");
+                    header.appendChild(remove);
+                }
 
-                remove.onclick = () => {
-                    entity.components.splice(index, 1);
-                    save();
-                    render();
-                };
 
-                header.appendChild(remove);
             }
 
             card.appendChild(header);

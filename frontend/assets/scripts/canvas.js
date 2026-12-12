@@ -1,5 +1,5 @@
 import { game, palette, editorState } from "./state.js";
-import { getentitysprite } from "./entities.js";
+import { getentitysprite, getentityframecount, getentityframe } from "./entities.js";
 
 let cnv;
 let ctx;
@@ -328,7 +328,9 @@ function renderr() {
       const wpx = bottomright.x - topleft.x;
       const hpx = bottomright.y - topleft.y;
 
-      const sprite = getentitysprite(inst.t);
+      const framecount = getentityframecount(inst.t);
+      const frame = 0;
+      const sprite = getentitysprite(inst.t, frame);
 
       if (sprite) {
         ctx.save();

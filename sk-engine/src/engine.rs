@@ -13,10 +13,13 @@ use crate::physics;
 // Soup
 #[derive(Clone)]
 pub struct Renprop {
-    pub img: macroquad::texture::Texture2D,
+    pub frames: Vec<macroquad::texture::Texture2D>,
     pub size: (i64, i64),
+    pub mode: String,
+    pub fps: f64,
+    pub initial_frame: usize,
+    pub end_frame: Option<usize>,
 }
-
 #[derive(Clone)]
 pub enum Props {
     Renprop(Renprop),
@@ -72,6 +75,20 @@ pub struct Engi {
     pub game: Game,
 }
 
+fn resolve_layer_frame(frames: &Vec<String>, frame_idx: usize) -> String {
+    if frame_idx >= frames.len() {
+        return String::new();
+    }
+    let f = &frames[frame_idx];
+    if f == "?" {
+        if frame_idx == 0 {
+            return String::new();
+        }
+        return resolve_layer_frame(frames, frame_idx - 1);
+    }
+    f.clone()
+}
+
 impl Engi {
     pub fn new(gamed: GameData) -> Self {
         let mut game = Game::new();
@@ -86,18 +103,111 @@ impl Engi {
 
                         let p = match typ.as_str() {
                             "renderer" => {
-                                let img = comp["p"]["img"].as_str().unwrap_or("");
                                 let w = comp["p"]["size"]["x"].as_i64().unwrap_or(0);
                                 let h = comp["p"]["size"]["y"].as_i64().unwrap_or(0);
+                                let mode = comp["p"]["mode"].as_str().unwrap_or("loop").to_string();
+                                let fps = comp["p"]["fps"].as_f64().unwrap_or(8.0);
+                                let initial_frame = comp["p"]["initialFrame"].as_u64().unwrap_or(0) as usize;
+                                let end_frame_raw = comp["p"]["endFrame"].as_i64().unwrap_or(-1);
+                                let end_frame = if end_frame_raw < 0 { None } else { Some(end_frame_raw as usize) };
+                                let layers_json: Vec<Vec<String>> = if let Some(layers) = comp["p"]["layers"].as_array() {
+                                    layers
+                                        .iter()
+                                        .map(|layer| {
+                                            layer["frames"]
+                                                .as_array()
+                                                .map(|frames| {
+                                                    frames
+                                                        .iter()
+                                                        .map(|f| f.as_str().unwrap_or("").to_string())
+                                                        .collect()
+                                                })
+                                                .unwrap_or_default()
+                                        })
+                                        .collect()
+                                } else if let Some(img) = comp["p"]["img"].as_str() {
+                                    vec![vec![img.to_string()]]
+                                } else {
+                                    vec![vec!["".to_string()]]
+                                };
 
-                                let image = strtoimg(img, w, h);
-                                let texture = macroquad::texture::Texture2D::from_image(&image);
-                                let texture = texture;
-                                texture.set_filter(macroquad::texture::FilterMode::Nearest);
+                                let total_frames = layers_json
+                                    .iter()
+                                    .map(|l| l.len())
+                                    .max()
+                                    .unwrap_or(1)
+                                    .max(1);
+
+                                let mut frames = Vec::new();
+                                for frame_idx in 0..total_frames {
+                                    let mut composite: Vec<i32> = vec![-1; (w * h) as usize];
+                                    for layer in &layers_json {
+                                        if frame_idx >= layer.len() {
+                                            continue;
+                                        }
+                                        let framestr = resolve_layer_frame(layer, frame_idx);
+                                        if framestr.is_empty() {
+                                            continue;
+                                        }
+                                        for (i, ch) in framestr.chars().enumerate() {
+                                            if i >= (w * h) as usize {
+                                                break;
+                                            }
+                                            if let Some(index) = CHARSET
+                                                .iter()
+                                                .position(|&x| x == ch as u8)
+                                            {
+                                                composite[i] = index as i32;
+                                            }
+                                        }
+                                    }
+
+                                    let pixels: Vec<Color> = composite
+                                        .iter()
+                                        .map(|&idx| {
+                                            if idx < 0 {
+                                                Color {
+                                                    r: 0.0,
+                                                    g: 0.0,
+                                                    b: 0.0,
+                                                    a: 0.0,
+                                                }
+                                            } else {
+                                                PALETTE[idx as usize]
+                                            }
+                                        })
+                                        .collect();
+
+                                    let image = Image {
+                                        width: w as u16,
+                                        height: h as u16,
+                                        bytes: pixels
+                                            .iter()
+                                            .flat_map(|c| {
+                                                [
+                                                    (c.r * 255.0) as u8,
+                                                    (c.g * 255.0) as u8,
+                                                    (c.b * 255.0) as u8,
+                                                    (c.a * 255.0) as u8,
+                                                ]
+                                            })
+                                            .collect(),
+                                    };
+                                    let texture =
+                                        macroquad::texture::Texture2D::from_image(&image);
+                                    texture.set_filter(
+                                        macroquad::texture::FilterMode::Nearest,
+                                    );
+                                    frames.push(texture);
+                                }
 
                                 Props::Renprop(Renprop {
-                                    img: texture,
+                                    frames,
                                     size: (w, h),
+                                    mode,
+                                    fps,
+                                    initial_frame,
+                                    end_frame,
                                 })
                             }
                             "Collider" => {
@@ -733,16 +843,39 @@ impl Render for Engi {
             if let Some(component) = ins.entity.components.get("renderer") {
                 match &component.p {
                     Props::Renprop(renderer) => {
-                        let screen_x = offset_x + (ins.x as f32 * unit);
+                        if renderer.frames.is_empty() {
+                            continue;
+                        }
+
+                        let total_frames = renderer.frames.len();
+                        let initial = renderer.initial_frame.min(total_frames.saturating_sub(1));
+                        let end = renderer
+                            .end_frame
+                            .map(|e| e.min(total_frames.saturating_sub(1)))
+                            .unwrap_or(total_frames.saturating_sub(1));
+                        let range = end.saturating_sub(initial).saturating_add(1).max(1);
+                        let fps = if renderer.fps > 0.0 { renderer.fps } else { 8.0 };
+                        let frame_idx = if renderer.mode == "still" || range <= 1 {
+                            initial
+                        } else {
+                            let raw = (macroquad::time::get_time() * fps) as usize;
+                            if renderer.mode == "once" {
+                                (initial + raw).min(end)
+                            } else {
+                                initial + (raw % range)
+                            }
+                        };
+
+                        let texture = &renderer.frames[frame_idx];
+                        let screen_x=offset_x + (ins.x as f32 * unit);
                         let screen_y = offset_y + (ins.y as f32 * unit);
                         let screen_w_px = ins.w as f32 * unit;
                         let screen_h_px = ins.h as f32 * unit;
-                        
-                        log_to_js(&("r: ".to_string()+&ins.r.to_string()));
-                        log_to_js(&("r: ".to_string()+&ins.r.to_string()));
+                        /*log_to_js(&("r: ".to_string()+&ins.r.to_string()));
+                        log_to_js(&("r: ".to_string()+&ins.r.to_string()));*/
 
                         macroquad::prelude::draw_texture_ex(
-                            &renderer.img,
+                            texture,
                             screen_x,
                             screen_y,
                             macroquad::prelude::WHITE,
@@ -754,13 +887,12 @@ impl Render for Engi {
                             },
                         );
                     }
-
                     Props::Visualprop(_) => {}
                     Props::Colliderprop(_) => {}
+                    Props::Physics(_) => {}
                 }
             }
         }
-
         /*for (i, line) in message.lines().enumerate() {
             macroquad::prelude::draw_text(
                 line,

@@ -5,9 +5,7 @@ export const game = {
   "entities": {},
   "scene": []
 };
-
 export const classes = ["panel-de", "panel-vc", "panel-entity", "panel-play"];
-
 export const palette = [
   "#141414", "#28292b", "#625565", "#a46868", "#b99a76", "#6a4460", "#7f708a", "#9bb2bc", "#c9e4d5", "#ffffff",
   "#721919", "#bf241b", "#ff492b", "#ff804a", "#ba0d22", "#ff2e2e", "#ff7023", "#ff9b19", "#ffc82f", "#7f213c",
@@ -17,10 +15,8 @@ export const palette = [
   "#6b3178", "#9957ba", "#ab82ff", "#f4acf8", "#782e4e", "#aa3968", "#e25c7d", "#fe7a98", "#8a0b5b", "#d20b47",
   "#ff4a78", "#ff8282", "#ffad97", "#ffd1b8"
 ];
-
 export const charset = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
 export const spritecache = {};
-
 export const editorState = {
   camera: { x: -1, y: -0.5, z: 0.8 },
   ispanning: false,

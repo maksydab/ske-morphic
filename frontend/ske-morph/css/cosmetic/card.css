@@ -1,0 +1,7 @@
+.card{
+    color:var(--main);
+    padding:16px;
+    border: 1px solid var(--dark);
+    border-radius: var(--roundness);
+    margin: 8px;
+}

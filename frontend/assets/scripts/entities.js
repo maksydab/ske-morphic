@@ -14,16 +14,21 @@ export const template_entities = {
       {
         "type": "renderer",
         "p": {
-          "img": `
-2d2d2
-2c2c2
-d222d
-2ddd2
-22222`.toString().replaceAll("\n", ""),
           "size": {
             "x": 5,
             "y": 5
-          }
+          },
+          "mode": "loop",
+          "fps": 8,
+          "initialFrame": 0,
+          "layers": [
+            {
+              "frames": [
+                "2d2d22c2c2d222d2ddd222222",
+                "222222c2c2d222d2ddd222222"
+              ]
+            }
+          ]
         }
       },
       {
@@ -84,10 +89,61 @@ d222d
     ]
   }
 };
+export function resolvelayerframe(frames, frame) {
+  if (!frames || frame < 0 || frame >= frames.length) return "";
+  const f = frames[frame];
+  if (f === "?") return resolvelayerframe(frames, frame - 1);
+  return f;
+}
+export function getrendererlayers(p) {
+  if (p.layers) return p.layers;
+  if (p.img !== undefined) return [{ frames: [p.img] }];
+  return [{ frames: [""] }];
+}
+
+function getplaybackmode(p) {
+  return p.mode || "loop";
+}
+
+export function getentityframecount(entityname) {
+  const entity = game.entities[entityname];
+  if (!entity) return 1;
+  const renderercomp = entity.components?.find(c => c.type === "renderer");
+  if (!renderercomp) return 1;
+  if (getplaybackmode(renderercomp.p) === "still") return 1;
+  const layers = getrendererlayers(renderercomp.p);
+  let max = 1;
+  for (const layer of layers) {
+    if (layer.frames && layer.frames.length > max) max = layer.frames.length;
+  }
+  return max;
+}
+
+export function getentityframe(entityname, nowms) {
+  const entity = game.entities[entityname];
+  if (!entity) return 0;
+  const rc = entity.components?.find(c => c.type === "renderer");
+  if (!rc) return 0;
+  const p = rc.p;
+  const mode = getplaybackmode(p);
+  const total = getentityframecount(entityname);
+  const initialFrame = Math.min(
+    Math.max(0, Math.floor(p.initialFrame || 0)),
+    Math.max(0, total - 1)
+  );
+  if (mode === "still") return initialFrame;
+  if (total <= 1) return initialFrame;
+  const fps = Math.max(1, Number(p.fps) || 8);
+  const raw = Math.floor(nowms / (1000 / fps));
+  if (mode === "once") return Math.min(initialFrame + raw, total - 1);
+  return (initialFrame + raw) % total;
+}
 
 // utils
-export function getentitysprite(entityname) {
-  if (spritecache[entityname]) return spritecache[entityname];
+export function getentitysprite(entityname, frame = 0) {
+  if (spritecache[entityname] && spritecache[entityname][frame]) {
+    return spritecache[entityname][frame];
+  }
 
   const entity = game.entities[entityname];
   if (!entity) return null;
@@ -95,8 +151,8 @@ export function getentitysprite(entityname) {
   const renderercomp = entity.components?.find(c => c.type === "renderer");
   if (!renderercomp) return null;
 
-  const imgstr = renderercomp.p.img;
   const size = renderercomp.p.size;
+  const layers = getrendererlayers(renderercomp.p);
 
   const canvas = document.createElement("canvas");
   canvas.width = size.x;
@@ -104,28 +160,40 @@ export function getentitysprite(entityname) {
 
   const sctx = canvas.getContext("2d");
   const imgdata = sctx.createImageData(size.x, size.y);
+  const pixels = new Array(size.x * size.y).fill(-1);
 
-  for (let i = 0; i < imgstr.length; i++) {
-    const index = charset.indexOf(imgstr[i]);
+  for (const layer of layers) {
+    const framestr = resolvelayerframe(layer.frames, frame);
+    if (!framestr) continue;
 
-    if (index !== -1 && index < palette.length) {
-      const hex = palette[index];
+    for (let i = 0; i < framestr.length && i < size.x * size.y; i++) {
+      const index = charset.indexOf(framestr[i]);
+      if (index !== -1 && index < palette.length) {
+        pixels[i] = index;
+      }
+    }
+  }
 
-      const r = parseInt(hex.slice(1, 3), 16);
-      const g = parseInt(hex.slice(3, 5), 16);
-      const b = parseInt(hex.slice(5, 7), 16);
-
-      const idx = i * 4;
-
-      imgdata.data[idx] = r;
-      imgdata.data[idx + 1] = g;
-      imgdata.data[idx + 2] = b;
+  for (let i = 0; i < pixels.length; i++) {
+    const idx = i * 4;
+    if (pixels[i] < 0) {
+      imgdata.data[idx] = 0;
+      imgdata.data[idx + 1] = 0;
+      imgdata.data[idx + 2] = 0;
+      imgdata.data[idx + 3] = 0;
+    } else {
+      const hex = palette[pixels[i]];
+      imgdata.data[idx] = parseInt(hex.slice(1, 3), 16);
+      imgdata.data[idx + 1] = parseInt(hex.slice(3, 5), 16);
+      imgdata.data[idx + 2] = parseInt(hex.slice(5, 7), 16);
       imgdata.data[idx + 3] = 255;
     }
   }
 
   sctx.putImageData(imgdata, 0, 0);
-  spritecache[entityname] = canvas;
+
+  if (!spritecache[entityname]) spritecache[entityname] = {};
+  spritecache[entityname][frame] = canvas;
 
   return canvas;
 }
@@ -165,7 +233,7 @@ export function refreshentitylist() {
     preview.style.flexShrink = "0";
     preview.style.objectFit = "contain";
     element.appendChild(preview);
-    element.className = "btn-none entity-item flex ";
+    element.className = "btn-none entity-item flex y-center";
     element.draggable = true;
 
     const ppp = document.createElement("p");
@@ -191,13 +259,16 @@ export function refreshentitylist() {
 
     const editbut = document.createElement("button");
     editbut.className = "btn ghost-btn";
-
+    editbut.onclick = () =>{
+      selectentity(name)
+      switcharoo(1)
+    }
     element.onclick = () => {
       selectentity(name);
-      if (window.current_panel===2){
-        switcharoo(2);
+      if (window.current_panel===1){
+        switcharoo(1);
       }else{
-        switcharoo(1)
+        switcharoo(2)
       }
       
       
@@ -235,28 +306,64 @@ export function addentity(i) {
   const renderer = entity.components.find(c => c.type === "renderer");
 
   if (renderer) {
-    const img = renderer.p.img.replace(/\s/g, "");
-    const uniqueChars = [...new Set(img)];
+    if (renderer.p.layers) {
+      const allchars = new Set();
+      for (const layer of renderer.p.layers) {
+        for (const f of layer.frames) {
+          if (f === "?" || f === "") continue;
+          for (const c of f.replace(/\s/g, "")) allchars.add(c);
+        }
+      }
+      const uniqueChars = [...allchars];
 
-    const indexes = Array.from(
-      { length: palette.length },
-      (_, i) => i
-    );
+      const indexes = Array.from(
+        { length: palette.length },
+        (_, i) => i
+      );
 
-    for (let j = indexes.length - 1; j > 0; j--) {
-      const k = Math.floor(Math.random() * (j + 1));
-      [indexes[j], indexes[k]] = [indexes[k], indexes[j]];
+      for (let j = indexes.length - 1; j > 0; j--) {
+        const k = Math.floor(Math.random() * (j + 1));
+        [indexes[j], indexes[k]] = [indexes[k], indexes[j]];
+      }
+
+      const mapping = new Map();
+
+      uniqueChars.forEach((char, index) => {
+        mapping.set(char, charset[indexes[index]]);
+      });
+
+      for (const layer of renderer.p.layers) {
+        layer.frames = layer.frames.map(f => {
+          if (f === "?" || f === "") return f;
+          return [...f.replace(/\s/g, "")]
+            .map(char => mapping.get(char))
+            .join("");
+        });
+      }
+    } else if (renderer.p.img !== undefined) {
+      const img = renderer.p.img.replace(/\s/g, "");
+      const uniqueChars = [...new Set(img)];
+
+      const indexes = Array.from(
+        { length: palette.length },
+        (_, i) => i
+      );
+
+      for (let j = indexes.length - 1; j > 0; j--) {
+        const k = Math.floor(Math.random() * (j + 1));
+        [indexes[j], indexes[k]] = [indexes[k], indexes[j]];
+      }
+
+      const mapping = new Map();
+
+      uniqueChars.forEach((char, index) => {
+        mapping.set(char, charset[indexes[index]]);
+      });
+
+      renderer.p.img = [...img]
+        .map(char => mapping.get(char))
+        .join("");
     }
-
-    const mapping = new Map();
-
-    uniqueChars.forEach((char, index) => {
-      mapping.set(char, charset[indexes[index]]);
-    });
-
-    renderer.p.img = [...img]
-      .map(char => mapping.get(char))
-      .join("");
   }
 
   game.entities[name] = entity;

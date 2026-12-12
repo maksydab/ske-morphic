@@ -3,6 +3,7 @@
 @import url("link.css");
 @import url("input.css");
 @import url("ske-form.css");
+@import url("card.css");
 
 body {
   background-color: var(--bg);
@@ -94,4 +95,12 @@ body {
 }
 .mr{
   margin-right: var(--uni-margin);
+}
+.header{
+  font-size: 32px;
+  margin: 2px;
+}
+.header h3 {
+  margin: 0;
+  line-height: 1.2;
 }

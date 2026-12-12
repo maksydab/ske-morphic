@@ -1,7 +1,6 @@
-
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
     pub x: f32,
     pub y: f32,
@@ -32,9 +31,22 @@ pub struct Collider {
 pub struct Physics {
     pub velocity: Point,
     pub mass:f32,
-    pub col_layers: Vec<i32>;
-    pub mask_layers: Vec<i32>;
+    pub col_layers: Vec<i32>,
+    pub mask_layers: Vec<i32>,
+    pub solid: bool,
 }
+
+#[derive(Clone, Debug, Default)]
+pub struct PhysicsEngine;
+
+impl PhysicsEngine {
+    pub fn new() -> Self {
+        PhysicsEngine
+    }
+
+    pub fn step(&mut self, _dt: f32) {}
+}
+
 pub fn parse_collider(props: &Value) -> Option<Collider> {
     let mut shapes = Vec::new();
 
