@@ -1,6 +1,7 @@
 use crate::data::*;
 use crate::log_to_js;
 use crate::visual::*;
+use crate::components::Draggable;
 use macroquad::color::RED;
 use macroquad::{
     color::Color,
@@ -26,6 +27,9 @@ pub enum Props {
     Visualprop(Visualprop),
     Colliderprop(Collider),
     Physics(Physics),
+    Gravity(Gravity),
+    Solid(Solid),
+    Draggable(Draggable),
 }
 
 #[derive(Clone)]
@@ -49,7 +53,12 @@ pub struct Instance {
     pub entity: Entity,
     pub vars: HashMap<String, Var>,
     pub nodes: Vec<Noder>,
-    pub activeexecutionnodes: Vec<usize>,
+    pub vx: f64,
+    pub vy: f64,
+    pub va: f64,
+    pub base_w: f64,
+    pub base_h: f64,
+    pub started: bool,
 }
 
 pub struct Game {
@@ -73,6 +82,7 @@ pub trait Render {
 pub struct Engi {
     pub gamed: GameData,
     pub game: Game,
+    pub physics: PhysicsEngine,
 }
 
 fn resolve_layer_frame(frames: &Vec<String>, frame_idx: usize) -> String {
@@ -99,12 +109,12 @@ impl Engi {
 
                 if let Some(comps) = en["components"].as_array() {
                     for comp in comps {
-                        let typ = comp["type"].as_str().unwrap_or("unknown").to_string();
+                        let typ = comp["type"].as_str().unwrap_or("unknown").to_lowercase();
 
                         let p = match typ.as_str() {
                             "renderer" => {
-                                let w = comp["p"]["size"]["x"].as_i64().unwrap_or(0);
-                                let h = comp["p"]["size"]["y"].as_i64().unwrap_or(0);
+                                let w = (comp["p"]["size"]["x"].as_f64().unwrap_or(0.0) as i64).clamp(1, 512);
+                                let h = (comp["p"]["size"]["y"].as_f64().unwrap_or(0.0) as i64).clamp(1, 512);
                                 let mode = comp["p"]["mode"].as_str().unwrap_or("loop").to_string();
                                 let fps = comp["p"]["fps"].as_f64().unwrap_or(8.0);
                                 let initial_frame = comp["p"]["initialFrame"].as_u64().unwrap_or(0) as usize;
@@ -210,55 +220,51 @@ impl Engi {
                                     end_frame,
                                 })
                             }
-                            "Collider" => {
+                            "collider" => {
                                 let Some(collider) = physics::parse_collider(&comp["p"]) else {
                                     continue;
                                 };
                                 Props::Colliderprop(collider)
                             }
-                            "visual" => {
-                                let mut vars = HashMap::new();
-                                if let Some(v_map) = comp["p"]["vars"].as_object() {
-                                    for (k, v) in v_map {
-                                        let valuer = match v {
-                                            serde_json::Value::String(s) => {
-                                                Valuer::String(s.clone())
-                                            }
-                                            serde_json::Value::Number(n) => {
-                                                if let Some(i) = n.as_i64() {
-                                                    Valuer::Int(i)
-                                                } else if let Some(f) = n.as_f64() {
-                                                    Valuer::Float(f)
-                                                } else {
-                                                    Valuer::String(n.to_string())
-                                                }
-                                            }
-                                            _ => Valuer::String(v.to_string()),
-                                        };
-                                        vars.insert(
-                                            k.clone(),
-                                            Var {
-                                                name: k.clone(),
-                                                vartype: match valuer {
-                                                    Valuer::Int(_) => 0,
-                                                    Valuer::Float(_) => 1,
-                                                    _ => 2,
-                                                },
-                                                valuer,
-                                            },
-                                        );
-                                    }
-                                }
+                            "physics" => {
+                                let velocity = physics::Point {
+                                    x: comp["p"]["velocity"]["x"].as_f64().unwrap_or(0.0) as f32,
+                                    y: comp["p"]["velocity"]["y"].as_f64().unwrap_or(0.0) as f32,
+                                };
+                                let mass = comp["p"]["mass"].as_f64().unwrap_or(1.0) as f32;
+                                let col_layers = comp["p"]["col_layers"]
+                                    .as_array()
+                                    .map(|a| a.iter().filter_map(|v| v.as_i64().map(|n| n as i32)).collect())
+                                    .unwrap_or_default();
+                                let mask_layers = comp["p"]["mask_layers"]
+                                    .as_array()
+                                    .map(|a| a.iter().filter_map(|v| v.as_i64().map(|n| n as i32)).collect())
+                                    .unwrap_or_default();
 
-                                let mut nodes = Vec::new();
-                                if let Some(node_list) = comp["p"]["nodes"].as_array() {
-                                    for node_json in node_list {
-                                        parse_json_node(node_json, &mut nodes);
-                                    }
-                                }
+                                let friction = comp["p"]["friction"].as_f64().unwrap_or(0.5).max(0.0) as f32;
 
-                                Props::Visualprop(Visualprop { vars, nodes })
+                                Props::Physics(Physics {
+                                    velocity,
+                                    mass,
+                                    friction,
+                                    col_layers,
+                                    mask_layers,
+                                })
                             }
+                            "gravity" => {
+                                let x = comp["p"]["x"].as_f64().unwrap_or(0.0) as f32;
+                                let y = comp["p"]["y"].as_f64().unwrap_or(25.0) as f32;
+                                Props::Gravity(Gravity {
+                                    x: if x.is_finite() { x } else { 0.0 },
+                                    y: if y.is_finite() { y } else { 0.0 },
+                                })
+                            }
+                            "solid" => Props::Solid(Solid::default()),
+                            "draggable" => Props::Draggable(Draggable::default()),
+                            "visual" => Props::Visualprop(Visualprop {
+                                vars: parse_vars(&comp["p"]["vars"]),
+                                nodes: parse_nodes(&comp["p"]["nodes"]),
+                            }),
 
                             _ => continue,
                         };
@@ -293,11 +299,12 @@ impl Engi {
                         inst_nodes = vis.nodes.clone();
                     }
 
-                    let start_nodes: Vec<usize> = inst_nodes
-                        .iter()
-                        .filter(|n| n.ty == 0)
-                        .map(|n| n.id)
-                        .collect();
+                    let (vx, vy) = match template.components.get("physics") {
+                        Some(Component { p: Props::Physics(ph), .. }) => {
+                            (ph.velocity.x as f64, ph.velocity.y as f64)
+                        }
+                        _ => (0.0, 0.0),
+                    };
 
                     game.scene.push(Instance {
                         n: entity_name.clone(),
@@ -309,12 +316,26 @@ impl Engi {
                         entity: template.clone(),
                         vars: inst_vars,
                         nodes: inst_nodes,
-                        activeexecutionnodes: start_nodes,
+                        vx,
+                        vy,
+                        va: 0.0,
+                        base_w: if w != 0.0 { w } else { 1.0 },
+                        base_h: if h != 0.0 { h } else { 1.0 },
+                        started: false,
                     });
                 }
             }
         }
-        Self { gamed, game }
+        macroquad::rand::srand(macroquad::miniquad::date::now() as u64);
+
+        let mut physics = PhysicsEngine::new();
+        physics.rebuild(&game.scene);
+
+        Self {
+            gamed,
+            game,
+            physics,
+        }
     }
 }
 
@@ -747,22 +768,27 @@ pub fn strtoimg(img: &str, w: i64, h: i64) -> Image {
 
 impl Engi {
     pub fn update(&mut self) {
+        let (mouse_x, mouse_y) = macroquad::input::mouse_position();
+        let screen_w = screen_width();
+        let screen_h = screen_height();
+        let board_size = f32::min(screen_w, screen_h);
+        let unit = board_size / 10.0;
+        let offset_x = (screen_w - board_size) / 2.0;
+        let offset_y = (screen_h - board_size) / 2.0;
+        let mouse_point = physics::Point {
+            x: (mouse_x - offset_x) / unit,
+            y: (mouse_y - offset_y) / unit,
+        };
+
+        let mut clicked = Vec::new();
+
         if macroquad::input::is_mouse_button_pressed(
             macroquad::input::MouseButton::Left
         ) {
-            let (mouse_x, mouse_y) = macroquad::input::mouse_position();
-            let screen_w = screen_width();
-            let screen_h = screen_height();
-            let board_size = f32::min(screen_w, screen_h);
-            let unit = board_size / 10.0;
-            let offset_x = (screen_w - board_size) / 2.0;
-            let offset_y = (screen_h - board_size) / 2.0;
-            let mouse_point = physics::Point {
-                x: (mouse_x - offset_x) / unit,
-                y: (mouse_y - offset_y) / unit,
-            };
-            for instance in &mut self.game.scene {
-                let Some(component) = instance.entity.components.get("Collider")
+            self.physics.begin_drag(&self.game.scene, mouse_point);
+
+            for (index, instance) in self.game.scene.iter().enumerate() {
+                let Some(component) = instance.entity.components.get("collider")
                 else {
                     continue;
                 };
@@ -782,35 +808,38 @@ impl Engi {
                 );
 
                 if hit {
-                    let click_nodes: Vec<usize> = instance.nodes
-                        .iter()
-                        .filter(|n| n.ty == 2)
-                        .map(|n| n.id)
-                        .collect();
-
-                    instance.activeexecutionnodes.extend(click_nodes);
+                    clicked.push(index);
                 }
             }
         }
 
-        for instance in &mut self.game.scene {
-            if instance.activeexecutionnodes.is_empty() {
-                continue;
-            }
-
-            let current_nodes = std::mem::take(&mut instance.activeexecutionnodes);
-            let mut next_nodes = Vec::new();
-
-            for node_idx in current_nodes {
-                if node_idx < instance.nodes.len() {
-                    let props = instance.nodes[node_idx].props.clone();
-                    let nodesclone = instance.nodes.clone();
-                    let subsequent = props.execute(instance, &nodesclone);
-                    next_nodes.extend(subsequent);
-                }
-            }
-            instance.activeexecutionnodes = next_nodes;
+        if macroquad::input::is_mouse_button_down(
+            macroquad::input::MouseButton::Left
+        ) {
+            self.physics.update_drag_point(mouse_point);
         }
+
+        if macroquad::input::is_mouse_button_released(
+            macroquad::input::MouseButton::Left
+        ) {
+            self.physics.end_drag();
+        }
+
+        for (index, instance) in self.game.scene.iter_mut().enumerate() {
+            if !instance.started {
+                instance.started = true;
+                run_event(instance, "onStart");
+            }
+            if clicked.contains(&index) {
+                run_event(instance, "onClick");
+            }
+            run_event(instance, "onUpdate");
+        }
+
+        self.physics.update(
+            &mut self.game.scene,
+            macroquad::time::get_frame_time(),
+        );
     }
 }
 
@@ -889,10 +918,38 @@ impl Render for Engi {
                     }
                     Props::Visualprop(_) => {}
                     Props::Colliderprop(_) => {}
-                    Props::Physics(_) => {}
+                    Props::Physics(_) => {},
+                    Props::Gravity(_) => {},
+                    Props::Solid(_) => {},
+                    Props::Draggable(_) => {},
                 }
             }
         }
+
+        if let (Some((ax, ay)), Some((mx, my))) = (
+            self.physics.drag_anchor_world(),
+            self.physics.drag_mouse_world(),
+        ) {
+            let ax_screen = offset_x + ax * unit;
+            let ay_screen = offset_y + ay * unit;
+            let mx_screen = offset_x + mx * unit;
+            let my_screen = offset_y + my * unit;
+            let line_color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.55 };
+            let circle_color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.55 };
+            macroquad::prelude::draw_line(
+                ax_screen, ay_screen,
+                mx_screen, my_screen,
+                2.0,
+                line_color,
+            );
+            macroquad::prelude::draw_circle_lines(
+                ax_screen, ay_screen,
+                unit * 0.13,
+                2.0,
+                circle_color,
+            );
+        }
+
         /*for (i, line) in message.lines().enumerate() {
             macroquad::prelude::draw_text(
                 line,

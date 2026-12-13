@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 mod data;
 use data::*;
-
+mod components;
 mod visual;
 #[allow(unused_imports)]
 use visual::*;
@@ -12,7 +12,7 @@ mod physics;
 use physics::*;
 mod engine;
 use engine::*;
-
+// Soup
 thread_local! {
     static GAME: RefCell<GameData> =
         RefCell::new(GameData::new());

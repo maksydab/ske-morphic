@@ -1,235 +1,24 @@
 use crate::data::*;
 use crate::engine::Instance;
 use crate::log_to_js;
+use serde_json::Value;
+use std::cell::Cell;
 use std::collections::HashMap;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DataType {
-    Flow,
-    Int,
-    Float,
-    String,
-    Bool,
-    List,
-    Any,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Pintype {
-    Flow,
-    Data,
-}
+// Soup
+const MAX_FLOW_STEPS: usize = 1000;
+const MAX_EVALS: u32 = 10_000;
 
 #[derive(Clone, Debug)]
-pub struct Pin {
-    pub id: String,
-    pub pintype: Pintype,
-    pub expected_types: Vec<DataType>,
-    pub value: Option<Valuer>,
-    pub connectedto: Option<(usize, String)>,
-}
-
-impl Pin {
-    pub fn accepts(&self, valuer: &Valuer) -> bool {
-        if self.expected_types.contains(&DataType::Any) {
-            return true;
-        }
-
-        for dt in &self.expected_types {
-            match (dt, valuer) {
-                (DataType::Int, Valuer::Int(_)) => return true,
-                (DataType::Float, Valuer::Float(_)) => return true,
-                (DataType::String, Valuer::String(_)) => return true,
-                (DataType::Bool, Valuer::Bool(_)) => return true,
-                (DataType::List, Valuer::List(_)) => return true,
-                _ => {}
-            }
-        }
-        false
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct NonStart {}
-
-#[derive(Clone, Debug)]
-pub struct Nmove {}
-
-#[derive(Clone, Debug)]
-pub struct NonClick {}
-
-#[derive(Clone, Debug)]
-pub struct Nif {}
-
-#[derive(Clone, Debug)]
-pub struct Nadd {}
-
-#[derive(Clone, Debug)]
-pub struct Nsubtract {}
-
-#[derive(Clone, Debug)]
-pub struct Nmult {}
-
-#[derive(Clone, Debug)]
-pub struct Ndiv {}
-#[derive(Clone, Debug)]
-pub struct Nequal {}
-#[derive(Clone, Debug)]
-pub struct NgreaterThan {}
-#[derive(Clone, Debug)]
-pub struct NlessThan {}
-#[derive(Clone, Debug)]
-pub struct Nnot {}
-
-
-#[derive(Clone, Debug)]
-pub struct NgetProp {}
-
-#[derive(Clone, Debug)]
-pub struct NchangeProp {}
-
-#[derive(Clone, Debug)]
-pub enum Nodeprops {
-    NonStart(NonStart),
-    Nmove(Nmove),
-    NonClick(NonClick),
-    Nif(Nif),
-    Nadd(Nadd),
-    Nsubtract(Nsubtract),
-    Nmult(Nmult),
-    Ndiv(Ndiv),
-    NgetProp(NgetProp),
-    NchangeProp(NchangeProp),
-}
-
-
-impl Nodeprops {
-    pub fn execute(&self, instance: &mut Instance, allnodes: &[Noder]) -> Vec<usize> {
-        let currentnode = allnodes
-            .iter()
-            .find(|n| match (&n.props, self) {
-                (Nodeprops::NonStart(_), Nodeprops::NonStart(_)) => true,
-                (Nodeprops::Nmove(_), Nodeprops::Nmove(_)) => true,
-                (Nodeprops::NonClick(_), Nodeprops::NonClick(_)) => true,
-                (Nodeprops::Nif(_), Nodeprops::Nif(_)) => true,
-                (Nodeprops::Nadd(_), Nodeprops::Nadd(_)) => true,
-                (Nodeprops::Nsubtract(_), Nodeprops::Nsubtract(_)) => true,
-                (Nodeprops::Nmult(_), Nodeprops::Nmult(_)) => true,
-                (Nodeprops::Ndiv(_), Nodeprops::Ndiv(_)) => true,
-                (Nodeprops::NgetProp(_), Nodeprops::NgetProp(_)) => true,
-                (Nodeprops::NchangeProp(_), Nodeprops::NchangeProp(_)) => true,
-                _ => false,
-            })
-            .expect("node context error.");
-        match self {
-            Nodeprops::NonStart(_) => {
-                log_to_js("start node triggered");
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-            Nodeprops::Nmove(_) => {
-                let moveval = evaluatedatapinfloat(allnodes, currentnode, "by", instance);
-                instance.x += moveval;
-                log_to_js(&format!("[{}] moved  x: {}", instance.n, instance.x));
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-            Nodeprops::NonClick(_) => {
-                log_to_js(&format!("[{}] click ***", instance.n));
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-            Nodeprops::Nif(_) => {
-                let conditiontrue =
-                    evaluatedatapinbool(allnodes, currentnode, "condition", instance);
-                if conditiontrue {
-                    log_to_js("If condition: true");
-                    getconnectedflowoutputs(currentnode, "true")
-                } else {
-                    log_to_js("If condition: false");
-                    getconnectedflowoutputs(currentnode, "false")
-                }
-            }
-            Nodeprops::Nadd(_) => {
-                let _addval = evaluatedatapinfloat(allnodes, currentnode, "a", instance);
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-            Nodeprops::NgetProp(_) => getconnectedflowoutputs(currentnode, "flowout"),
-            Nodeprops::Nsubtract(_) => {
-                let _subval = evaluatedatapinfloat(allnodes, currentnode, "a", instance);
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-            Nodeprops::Nmult(_) => {
-                let _subval = evaluatedatapinfloat(allnodes, currentnode, "a", instance);
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-            Nodeprops::Ndiv(_) => {
-                let _subval = evaluatedatapinfloat(allnodes, currentnode, "a", instance);
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-            Nodeprops::NchangeProp(_) => {
-                let propname = evaluatedatapinstring(allnodes, currentnode, "n", instance);
-                let valuer = evaluatepinvaluer(allnodes, currentnode, "val", instance);
-                match propname.as_str() {
-                    "x" => {
-                        if let Valuer::Float(f) = valuer {
-                            instance.x = f;
-                        } else if let Valuer::Int(i) = valuer {
-                            instance.x = i as f64;
-                        }
-                    }
-                    "y" => {
-                        if let Valuer::Float(f) = valuer {
-                            instance.y = f;
-                        } else if let Valuer::Int(i) = valuer {
-                            instance.y = i as f64;
-                        }
-                    }
-                    "w" => {
-                        if let Valuer::Float(f) = valuer {
-                            instance.w = f;
-                        } else if let Valuer::Int(i) = valuer {
-                            instance.w = i as f64;
-                        }
-                    }
-                    "h" => {
-                        if let Valuer::Float(f) = valuer {
-                            instance.h = f;
-                        } else if let Valuer::Int(i) = valuer {
-                            instance.h = i as f64;
-                        }
-                    }
-                    "r" =>{
-                        if let Valuer::Float(f)=valuer {
-                            instance.r = f;
-                        } else if let Valuer::Int(i) = valuer {
-                            instance.r = i as f64;
-                        }
-                    }
-                    _ => {
-                        if let Some(var) = instance.vars.get_mut(&propname) {
-                            var.valuer = valuer;
-                        }
-                    }
-                }
-                getconnectedflowoutputs(currentnode, "flowout")
-            }
-        }
-    }
-}
-
-pub fn getconnectedflowoutputs(node: &Noder, pinid: &str) -> Vec<usize> {
-    node.outputs
-        .iter()
-        .filter(|p| p.pintype == Pintype::Flow && p.id == pinid)
-        .filter_map(|p| p.connectedto.as_ref().map(|(targetidx, _)| *targetidx))
-        .collect()
+pub enum Input {
+    Literal(Valuer),
+    Link(usize),
 }
 
 #[derive(Clone, Debug)]
 pub struct Noder {
-    pub id: usize,
-    pub ty: i64,
-    pub inputs: Vec<Pin>,
-    pub outputs: Vec<Pin>,
-    pub props: Nodeprops,
+    pub kind: String,
+    pub inputs: HashMap<String, Input>,
+    pub next: HashMap<String, usize>,
 }
 
 #[derive(Clone)]
@@ -238,495 +27,372 @@ pub struct Visualprop {
     pub nodes: Vec<Noder>,
 }
 
-fn getnodeblueprint(tstr: &str) -> (i64, Nodeprops, Vec<Pin>, Vec<Pin>) {
-    match tstr {
-        "onStart" => (
-            0,
-            Nodeprops::NonStart(NonStart {}),
-            vec![],
-            vec![Pin {
-                id: "flowout".to_string(),
-                pintype: Pintype::Flow,
-                expected_types: vec![DataType::Flow],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "move" => (
-            1,
-            Nodeprops::Nmove(Nmove {}),
-            vec![
-                Pin {
-                    id: "flowin".to_string(),
-                    pintype: Pintype::Flow,
-                    expected_types: vec![DataType::Flow],
-                    value: None,
-                    connectedto: None,
-                },
-                Pin {
-                    id: "by".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-            ],
-            vec![Pin {
-                id: "flowout".to_string(),
-                pintype: Pintype::Flow,
-                expected_types: vec![DataType::Flow],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "onClick" => (
-            2,
-            Nodeprops::NonClick(NonClick {}),
-            vec![],
-            vec![Pin {
-                id: "flowout".to_string(),
-                pintype: Pintype::Flow,
-                expected_types: vec![DataType::Flow],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "if" => (
-            3,
-            Nodeprops::Nif(Nif {}),
-            vec![
-                Pin {
-                    id: "flowin".to_string(),
-                    pintype: Pintype::Flow,
-                    expected_types: vec![DataType::Flow],
-                    value: None,
-                    connectedto: None,
-                },
-                Pin {
-                    id: "condition".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Bool],
-                    value: Some(Valuer::Bool(true)),
-                    connectedto: None,
-                },
-            ],
-            vec![
-                Pin {
-                    id: "true".to_string(),
-                    pintype: Pintype::Flow,
-                    expected_types: vec![DataType::Flow],
-                    value: None,
-                    connectedto: None,
-                },
-                Pin {
-                    id: "false".to_string(),
-                    pintype: Pintype::Flow,
-                    expected_types: vec![DataType::Flow],
-                    value: None,
-                    connectedto: None,
-                },
-            ],
-        ),
-        "add" => (
-            4,
-            Nodeprops::Nadd(Nadd {}),
-            vec![
-                Pin {
-                    id: "a".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-                Pin {
-                    id: "b".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-            ],
-            vec![Pin {
-                id: "out".to_string(),
-                pintype: Pintype::Data,
-                expected_types: vec![DataType::Int, DataType::Float],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "subtract" => (
-            4,
-            Nodeprops::Nsubtract(Nsubtract {}),
-            vec![
-                Pin {
-                    id: "a".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-                Pin {
-                    id: "b".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-            ],
-            vec![Pin {
-                id: "out".to_string(),
-                pintype: Pintype::Data,
-                expected_types: vec![DataType::Int, DataType::Float],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "mult" => (
-            4,
-            Nodeprops::Nmult(Nmult {}),
-            vec![
-                Pin {
-                    id: "a".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-                Pin {
-                    id: "b".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-            ],
-            vec![Pin {
-                id: "out".to_string(),
-                pintype: Pintype::Data,
-                expected_types: vec![DataType::Int, DataType::Float],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "div" => (
-            4,
-            Nodeprops::Ndiv(Ndiv {}),
-            vec![
-                Pin {
-                    id: "a".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-                Pin {
-                    id: "b".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Int, DataType::Float],
-                    value: Some(Valuer::Float(1.0)),
-                    connectedto: None,
-                },
-            ],
-            vec![Pin {
-                id: "out".to_string(),
-                pintype: Pintype::Data,
-                expected_types: vec![DataType::Int, DataType::Float],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "getProp" => (
-            5,
-            Nodeprops::NgetProp(NgetProp {}),
-            vec![Pin {
-                id: "n".to_string(),
-                pintype: Pintype::Data,
-                expected_types: vec![DataType::String],
-                value: Some(Valuer::String("x".to_string())),
-                connectedto: None,
-            }],
-            vec![Pin {
-                id: "p".to_string(),
-                pintype: Pintype::Data,
-                expected_types: vec![DataType::Any],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        "changeProp" => (
-            6,
-            Nodeprops::NchangeProp(NchangeProp {}),
-            vec![
-                Pin {
-                    id: "flowin".to_string(),
-                    pintype: Pintype::Flow,
-                    expected_types: vec![DataType::Flow],
-                    value: None,
-                    connectedto: None,
-                },
-                Pin {
-                    id: "n".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::String],
-                    value: Some(Valuer::String("x".to_string())),
-                    connectedto: None,
-                },
-                Pin {
-                    id: "val".to_string(),
-                    pintype: Pintype::Data,
-                    expected_types: vec![DataType::Any],
-                    value: Some(Valuer::Float(0.0)),
-                    connectedto: None,
-                },
-            ],
-            vec![Pin {
-                id: "flowout".to_string(),
-                pintype: Pintype::Flow,
-                expected_types: vec![DataType::Flow],
-                value: None,
-                connectedto: None,
-            }],
-        ),
-        _ => panic!("unknown node type in blueprint: '{}'", tstr),
+pub fn parse_vars(v: &Value) -> HashMap<String, Var> {
+    let mut vars = HashMap::new();
+    let Some(map) = v.as_object() else { return vars };
+    for (name, raw) in map {
+        let (vartype, valuer) = match raw.get("type").and_then(Value::as_str) {
+            Some(t) => {
+                let t = VarType::from_name(t);
+                (t, t.coerce(Valuer::from_json(&raw["value"])))
+            }
+            None => {
+                let value = Valuer::from_json(raw);
+                (VarType::of(&value), value)
+            }
+        };
+        vars.insert(name.clone(), Var { name: name.clone(), vartype, valuer });
     }
+    vars
 }
-// this is used to parse the json given to sie engine
-pub fn parse_json_node(v: &serde_json::Value, nodes: &mut Vec<Noder>) -> Option<usize> {
-    let tstr = v.get("t")?.as_str()?;
-    let nodeid = nodes.len();
 
-    let (ty, props, inputs, outputs) = getnodeblueprint(tstr);
+pub fn parse_nodes(v: &Value) -> Vec<Noder> {
+    let Some(list) = v.as_array() else { return Vec::new() };
+    let mut nodes = Vec::new();
+    let mut ids = HashMap::new();
+    let flat: Vec<&Value> = list.iter().filter(|n| n.get("id").is_some()).collect();
+    for (index, n) in flat.iter().enumerate() {
+        ids.insert(n["id"].as_u64().unwrap_or(0), index);
+    }
 
-    nodes.push(Noder {
-        id: nodeid,
-        ty,
-        inputs,
-        outputs,
-        props,
-    });
-
-    if let Some(inputs_obj) = v.get("inputs").and_then(|i| i.as_object()) {
-        let mut new_connections = Vec::new();
-
-        for pin_idx in 0..nodes[nodeid].inputs.len() {
-            let pinid = nodes[nodeid].inputs[pin_idx].id.clone();
-            if let Some(val) = inputs_obj.get(&pinid) {
-                if val.is_object() && val.get("t").is_some() {
-                    if let Some(child_idx) = parse_json_node(val, nodes) {
-                        let out_pin_id = nodes[child_idx]
-                            .outputs
-                            .iter()
-                            .find(|p| p.pintype == Pintype::Data)
-                            .map(|p| p.id.clone())
-                            .unwrap_or_else(|| "out".to_string());
-                        new_connections.push((pin_idx, child_idx, out_pin_id));
+    for n in &flat {
+        let mut inputs = HashMap::new();
+        if let Some(map) = n["inputs"].as_object() {
+            for (pin, val) in map {
+                if val.is_object() {
+                    if let Some(&src) = val["from"].as_u64().and_then(|id| ids.get(&id)) {
+                        inputs.insert(pin.clone(), Input::Link(src));
                     }
                 } else {
-                    nodes[nodeid].inputs[pin_idx].value = match val {
-                        serde_json::Value::Number(n) => {
-                            if let Some(i) = n.as_i64() {
-                                Some(Valuer::Int(i))
-                            } else {
-                                Some(Valuer::Float(n.as_f64().unwrap_or(0.0)))
-                            }
-                        }
-                        serde_json::Value::String(s) => Some(Valuer::String(s.clone())),
-                        serde_json::Value::Bool(b) => Some(Valuer::Bool(*b)),
-                        _ => nodes[nodeid].inputs[pin_idx].value.clone(),
-                    };
+                    inputs.insert(pin.clone(), Input::Literal(Valuer::from_json(val)));
                 }
             }
         }
-
-        for (pin_idx, child_idx, out_pin_id) in new_connections {
-            nodes[nodeid].inputs[pin_idx].connectedto = Some((child_idx, out_pin_id));
-        }
-    } else if tstr == "getProp" {
-        if let Some(s) = v.get("inputs").and_then(|i| i.as_str()) {
-            if let Some(pin) = nodes[nodeid].inputs.iter_mut().find(|p| p.id == "n") {
-                pin.value = Some(Valuer::String(s.to_string()));
+        let mut next = HashMap::new();
+        if let Some(map) = n["next"].as_object() {
+            for (pin, id) in map {
+                if let Some(&dst) = id.as_u64().and_then(|id| ids.get(&id)) {
+                    next.insert(pin.clone(), dst);
+                }
             }
         }
-    }
-
-    if let Some(tojson) = v.get("to") {
-        if tojson.is_object() {
-            if let Some(nextidx) = parse_json_node(tojson, nodes) {
-                let targetoutputpin = if tstr == "if" { "true" } else { "flowout" };
-
-                let pin = nodes[nodeid]
-                    .outputs
-                    .iter_mut()
-                    .find(|p| p.id == targetoutputpin)
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "node type '{}' has no output pin named '{}'",
-                            tstr, targetoutputpin
-                        )
-                    });
-
-                pin.connectedto = Some((nextidx, "flowin".to_string()));
-            }
-        }
-    }
-
-    Some(nodeid)
-}
-// this fucntion 
-pub fn evaluatepinvaluer(
-    allnodes: &[Noder],
-    node: &Noder,
-    pinid: &str,
-    instance: &Instance,
-) -> Valuer {
-    let pin = node
-        .inputs
-        .iter()
-        .find(|p| p.id == pinid)
-        .unwrap_or_else(|| {
-            let msg = format!("node ID {} is missing input pin '{}'", node.id, pinid);
-            log_to_js(&msg);
-            panic!("{}", msg);
+        nodes.push(Noder {
+            kind: n["t"].as_str().unwrap_or("").to_string(),
+            inputs,
+            next,
         });
+    }
+    for n in list.iter().filter(|n| n.get("id").is_none()) {
+        parse_legacy(n, &mut nodes);
+    }
 
-    let valuer = if let Some((upstreamnodeidx, upstreamppinid)) = &pin.connectedto {
-        let upstreamnode = allnodes
-            .iter()
-            .find(|n| n.id == *upstreamnodeidx)
-            .unwrap_or_else(|| panic!("upstream node ID {} not found", upstreamnodeidx));
+    nodes
+}
 
-        let outpin = upstreamnode
-            .outputs
-            .iter()
-            .find(|p| p.id == *upstreamppinid)
-            .unwrap_or_else(|| {
-                panic!(
-                    "upstream output pin '{}' not found on node ID {}",
-                    upstreamppinid, upstreamnodeidx
-                )
-            });
-        match &upstreamnode.props {
-            Nodeprops::Nadd(_) => {
-                let a_val = evaluatedatapinfloat(allnodes, upstreamnode, "a", instance);
-                let b_val = evaluatedatapinfloat(allnodes, upstreamnode, "b", instance);
-                Valuer::Float(a_val + b_val)
+fn parse_legacy(v: &Value, nodes: &mut Vec<Noder>) -> Option<usize> {
+    let kind = v.get("t")?.as_str()?.to_string();
+    let index = nodes.len();
+    nodes.push(Noder { kind: kind.clone(), inputs: HashMap::new(), next: HashMap::new() });
+
+    if let Some(map) = v.get("inputs").and_then(Value::as_object) {
+        for (pin, val) in map {
+            let input = if val.is_object() {
+                match parse_legacy(val, nodes) {
+                    Some(child) => Input::Link(child),
+                    None => continue,
+                }
+            } else {
+                Input::Literal(Valuer::from_json(val))
+            };
+            nodes[index].inputs.insert(pin.clone(), input);
+        }
+    } else if let Some(s) = v.get("inputs").and_then(Value::as_str) {
+        nodes[index]
+            .inputs
+            .insert("n".into(), Input::Literal(Valuer::String(s.into())));
+    }
+
+    if let Some(to) = v.get("to") {
+        if let Some(next) = parse_legacy(to, nodes) {
+            let pin = if kind == "if" { "true" } else { "flowout" };
+            nodes[index].next.insert(pin.into(), next);
+        }
+    }
+    Some(index)
+}
+
+pub fn get_prop(i: &Instance, name: &str) -> Option<f64> {
+    Some(match name {
+        "x" => i.x,
+        "y" => i.y,
+        "w" => i.w,
+        "h" => i.h,
+        "r" => i.r,
+        "scale" | "scale_x" => i.w / i.base_w,
+        "scale_y" => i.h / i.base_h,
+        "vx" => i.vx,
+        "vy" => i.vy,
+        "va" => i.va,
+        _ => return None,
+    })
+}
+
+fn set_prop(i: &mut Instance, name: &str, v: f64) {
+    let (cx, cy) = (i.x + i.w * 0.5, i.y + i.h * 0.5);
+    let mut recentre = false;
+    match name {
+        "x" => i.x = v,
+        "y" => i.y = v,
+        "w" => i.w = v,
+        "h" => i.h = v,
+        "r" => i.r = v,
+        "scale" => {
+            i.w = i.base_w * v;
+            i.h = i.base_h * v;
+            recentre = true;
+        }
+        "scale_x" => {
+            i.w = i.base_w * v;
+            recentre = true;
+        }
+        "scale_y" => {
+            i.h = i.base_h * v;
+            recentre = true;
+        }
+        "vx" => i.vx = v,
+        "vy" => i.vy = v,
+        "va" => i.va = v,
+        _ => log_to_js(&format!("unknown property '{}'", name)),
+    }
+    if recentre {
+        i.x = cx - i.w * 0.5;
+        i.y = cy - i.h * 0.5;
+    }
+}
+pub fn run_event(instance: &mut Instance, event: &str) {
+    if !instance.nodes.iter().any(|n| n.kind == event) {
+        return;
+    }
+    let nodes = std::mem::take(&mut instance.nodes);
+    for (start, node) in nodes.iter().enumerate() {
+        if node.kind != event {
+            continue;
+        }
+        let mut current = node.next.get("flowout").copied();
+        let mut steps = 0;
+        while let Some(index) = current {
+            if index == start || steps >= MAX_FLOW_STEPS {
+                log_to_js("flow loop stopped");
+                break;
             }
-            Nodeprops::Nsubtract(_) => {
-                let a_val = evaluatedatapinfloat(allnodes, upstreamnode, "a", instance);
-                let b_val = evaluatedatapinfloat(allnodes, upstreamnode, "b", instance);
-                Valuer::Float(a_val - b_val)
+            let out = execute(&nodes, index, instance);
+            current = nodes[index].next.get(out).copied();
+            steps += 1;
+        }
+    }
+    instance.nodes = nodes;
+}
+fn execute(nodes: &[Noder], index: usize, instance: &mut Instance) -> &'static str {
+    let node = &nodes[index];
+    let budget = Cell::new(MAX_EVALS);
+    let arg = |pin: &str, inst: &Instance| input(nodes, node, pin, inst, &budget);
+
+    match node.kind.as_str() {
+        "if" => {
+            return if arg("condition", instance).truthy() { "true" } else { "false" };
+        }
+        "move" => instance.x += arg("by", instance).num(),
+        "changeProp" => {
+            let name = arg("n", instance).text();
+            let value = arg("val", instance);
+            if get_prop(instance, &name).is_some() {
+                set_prop(instance, &name, value.num());
+            } else if let Some(var) = instance.vars.get_mut(&name) {
+                var.valuer = var.vartype.coerce(value);
             }
-            Nodeprops::Nmult(_) => {
-                let a_val = evaluatedatapinfloat(allnodes, upstreamnode, "a", instance);
-                let b_val = evaluatedatapinfloat(allnodes, upstreamnode, "b", instance);
-                Valuer::Float(a_val * b_val)
+        }
+        "createVar" => {
+            let name = arg("name", instance).text();
+            let vartype = VarType::from_name(&arg("type", instance).text());
+            let value = arg("value", instance);
+            let empty = matches!(value, Valuer::Int(0))
+                && matches!(vartype, VarType::String | VarType::List);
+            let valuer = match (empty, vartype) {
+                (true, VarType::String) => Valuer::String(String::new()),
+                (true, _) => Valuer::List(Vec::new()),
+                _ => vartype.coerce(value),
+            };
+            if !name.is_empty() {
+                instance.vars.insert(name.clone(), Var { name, vartype, valuer });
             }
-            Nodeprops::Ndiv(_) => {
-                let a_val = evaluatedatapinfloat(allnodes, upstreamnode, "a", instance);
-                let b_val = evaluatedatapinfloat(allnodes, upstreamnode, "b", instance);
-                Valuer::Float(a_val / b_val)
+        }
+        "setVar" => {
+            let name = arg("var", instance).text();
+            let value = arg("value", instance);
+            match instance.vars.get_mut(&name) {
+                Some(var) => var.valuer = var.vartype.coerce(value),
+                None => log_to_js(&format!("no variable '{}'", name)),
             }
-            Nodeprops::NgetProp(_) => {
-                let nameval = evaluatedatapinstring(allnodes, upstreamnode, "n", instance);
-                match nameval.as_str() {
-                    "x" => Valuer::Float(instance.x),
-                    "y" => Valuer::Float(instance.y),
-                    "w" => Valuer::Float(instance.w),
-                    "h" => Valuer::Float(instance.h),
-                    _ => {
-                        if let Some(var) = instance.vars.get(&nameval) {
-                            var.valuer.clone()
-                        } else {
-                            log_to_js("NO NAME IN GETPROP");
-                            Valuer::Float(0.0)
+        }
+        "listAdd" | "listInsert" | "listSet" | "listRemove" | "listClear" => {
+            let name = arg("var", instance).text();
+            let value = arg("value", instance);
+            let at = arg("index", instance).num().floor();
+            match instance.vars.get_mut(&name) {
+                Some(Var { valuer: Valuer::List(list), .. }) => {
+                    let valid = at >= 0.0 && (at as usize) < list.len();
+                    match node.kind.as_str() {
+                        "listAdd" => list.push(value),
+                        "listInsert" => {
+                            let i = (at.max(0.0) as usize).min(list.len());
+                            list.insert(i, value);
                         }
+                        "listSet" if valid => list[at as usize] = value,
+                        "listRemove" if valid => {
+                            list.remove(at as usize);
+                        }
+                        "listClear" => list.clear(),
+                        _ => log_to_js(&format!("list index {} out of range", at)),
                     }
                 }
-            }
-            _ => {
-                if let Some(val) = &outpin.value {
-                    val.clone()
-                } else {
-                    panic!(
-                        "upstream pin '{}' on node ID {} has no output value",
-                        upstreamppinid, upstreamnodeidx
-                    )
-                }
+                _ => log_to_js(&format!("'{}' is not a list variable", name)),
             }
         }
-    } else {
-        pin.value.clone().unwrap_or_else(|| {
-            let msg = format!(
-                "pin '{}' on node ID {} has no values and no connections",
-                pinid, node.id
-            );
-            log_to_js(&msg);
-            panic!("{}", msg);
-        })
-    };
-
-    if !pin.accepts(&valuer) {
-        let msg = format!(
-            "typeerror on node ID {}: pin '{}' expected types {:?}, but found value {:?}",
-            node.id, pinid, pin.expected_types, valuer
-        );
-        log_to_js(&msg);
-        panic!("{}", msg);
+        other => log_to_js(&format!("node '{}' is not a flow node", other)),
     }
-
-    valuer
+    "flowout"
 }
 
-fn evaluatedatapinfloat(allnodes: &[Noder], node: &Noder, pinid: &str, instance: &Instance) -> f64 {
-    let valuer = evaluatepinvaluer(allnodes, node, pinid, instance);
-    match valuer {
-        Valuer::Float(f) => f,
-        Valuer::Int(i) => i as f64,
-        other => {
-            let msg = format!(
-                "typeerror on noder ID {}: pin '{}' expected float/int, found {:?}",
-                node.id, pinid, other
-            );
-            log_to_js(&msg);
-            panic!("{}", msg);
-        }
-    }
-}
-
-fn evaluatedatapinstring(
-    allnodes: &[Noder],
+fn input(
+    nodes: &[Noder],
     node: &Noder,
-    pinid: &str,
+    pin: &str,
     instance: &Instance,
-) -> String {
-    let valuer = evaluatepinvaluer(allnodes, node, pinid, instance);
-    match valuer {
-        Valuer::String(s) => s,
-        other => {
-            let msg = format!(
-                "typeerror on noder ID {}: pin '{}' expected string, found {:?}",
-                node.id, pinid, other
-            );
-            log_to_js(&msg);
-            panic!("{}", msg);
-        }
+    budget: &Cell<u32>,
+) -> Valuer {
+    match node.inputs.get(pin) {
+        Some(Input::Literal(v)) => v.clone(),
+        Some(Input::Link(src)) => eval(nodes, *src, instance, budget),
+        None => Valuer::Int(0),
     }
 }
+fn eval(nodes: &[Noder], index: usize, instance: &Instance, budget: &Cell<u32>) -> Valuer {
+    let Some(left) = budget.get().checked_sub(1) else {
+        return Valuer::Int(0);
+    };
+    budget.set(left);
 
-fn evaluatedatapinbool(allnodes: &[Noder], node: &Noder, pinid: &str, instance: &Instance) -> bool {
-    let valuer = evaluatepinvaluer(allnodes, node, pinid, instance);
-    match valuer {
-        Valuer::Bool(b) => b,
-        Valuer::Int(i) => i != 0,
-        Valuer::Float(f) => f != 0.0,
-        Valuer::String(s) => s.to_lowercase() == "true",
+    let node = &nodes[index];
+    let arg = |pin: &str| input(nodes, node, pin, instance, budget);
+    let num = |pin: &str| arg(pin).num();
+    let text = |pin: &str| arg(pin).text();
+    let flag = |pin: &str| arg(pin).truthy();
+    let float = |f: f64| Valuer::Float(if f.is_finite() { f } else { 0.0 });
+
+    match node.kind.as_str() {
+        "literal" => arg("value"),
+        "getProp" => float(get_prop(instance, &text("n")).unwrap_or_else(|| {
+            instance.vars.get(&text("n")).map_or(0.0, |v| v.valuer.num())
+        })),
+        "getVar" => instance
+            .vars
+            .get(&text("var"))
+            .map_or(Valuer::Int(0), |v| v.valuer.clone()),
+        "deltaTime" => float(macroquad::time::get_frame_time() as f64),
+
+        "add" => float(num("a") + num("b")),
+        "subtract" => float(num("a") - num("b")),
+        "mult" => float(num("a") * num("b")),
+        "div" => float(num("a") / num("b")),
+        "mod" => float(num("a").rem_euclid(num("b"))),
+        "power" => float(num("a").powf(num("b"))),
+        "min" => float(num("a").min(num("b"))),
+        "max" => float(num("a").max(num("b"))),
+        "abs" => float(num("a").abs()),
+        "negate" => float(-num("a")),
+        "sqrt" => float(num("a").sqrt()),
+        "floor" => float(num("a").floor()),
+        "ceil" => float(num("a").ceil()),
+        "round" => float(num("a").round()),
+        "sin" => float(num("degrees").to_radians().sin()),
+        "cos" => float(num("degrees").to_radians().cos()),
+        "clamp" => float(num("a").max(num("min")).min(num("max"))),
+        "random" => {
+            let (lo, hi) = (num("min") as f32, num("max") as f32);
+            float(macroquad::rand::gen_range(lo.min(hi), lo.max(hi)) as f64)
+        }
+
+        "equal" => Valuer::Bool(arg("a").same(&arg("b"))),
+        "notEqual" => Valuer::Bool(!arg("a").same(&arg("b"))),
+        "greater" => Valuer::Bool(num("a") > num("b")),
+        "less" => Valuer::Bool(num("a") < num("b")),
+        "greaterEqual" => Valuer::Bool(num("a") >= num("b")),
+        "lessEqual" => Valuer::Bool(num("a") <= num("b")),
+        "and" => Valuer::Bool(flag("a") && flag("b")),
+        "or" => Valuer::Bool(flag("a") || flag("b")),
+        "xor" => Valuer::Bool(flag("a") != flag("b")),
+        "not" => Valuer::Bool(!flag("a")),
+
+        "join" => Valuer::String(text("a") + &text("b")),
+        "textLength" => Valuer::Int(text("text").chars().count() as i64),
+        "substring" => Valuer::String(
+            text("text")
+                .chars()
+                .skip(num("start").max(0.0) as usize)
+                .take(num("count").max(0.0) as usize)
+                .collect(),
+        ),
+        "textContains" => Valuer::Bool(text("text").contains(&text("find"))),
+        "replace" => {
+            let (source, find) = (text("text"), text("find"));
+            if find.is_empty() {
+                Valuer::String(source)
+            } else {
+                Valuer::String(source.replace(&find, &text("with")))
+            }
+        }
+        "split" => {
+            let (source, sep) = (text("text"), text("by"));
+            let parts: Vec<String> = if sep.is_empty() {
+                source.chars().map(String::from).collect()
+            } else {
+                source.split(&sep).map(String::from).collect()
+            };
+            Valuer::List(parts.into_iter().map(Valuer::String).collect())
+        }
+        "uppercase" => Valuer::String(text("text").to_uppercase()),
+        "lowercase" => Valuer::String(text("text").to_lowercase()),
+        "toText" => Valuer::String(text("value")),
+        "toNumber" => float(num("value")),
+
+        "makeList" => Valuer::List(arg("items").list()),
+        "listGet" => {
+            let list = arg("list").list();
+            let at = num("index").floor();
+            if at >= 0.0 {
+                list.get(at as usize).cloned().unwrap_or(Valuer::Int(0))
+            } else {
+                Valuer::Int(0)
+            }
+        }
+        "listLength" => Valuer::Int(arg("list").list().len() as i64),
+        "listContains" => {
+            let value = arg("value");
+            Valuer::Bool(arg("list").list().iter().any(|v| v.same(&value)))
+        }
+        "listIndexOf" => {
+            let value = arg("value");
+            let found = arg("list").list().iter().position(|v| v.same(&value));
+            Valuer::Int(found.map_or(-1, |i| i as i64))
+        }
+        "listJoin" => {
+            let parts: Vec<String> = arg("list").list().iter().map(Valuer::text).collect();
+            Valuer::String(parts.join(&text("with")))
+        }
+
         other => {
-            let msg = format!(
-                "typeerror on noder ID {}: pin '{}' expected bool-compatible type, found {:?}",
-                node.id, pinid, other
-            );
-            log_to_js(&msg);
-            panic!("{}", msg);
+            log_to_js(&format!("node '{}' has no value", other));
+            Valuer::Int(0)
         }
     }
 }
