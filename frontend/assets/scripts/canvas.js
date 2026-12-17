@@ -175,6 +175,7 @@ function drawselectedcollider() {
 
   for (const shape of collider.shapes) {
     let path = null;
+    let extent = Math.max(Math.abs(w), Math.abs(h));
 
     if (shape.type === "polygon") {
       if (!Array.isArray(shape.points) || shape.points.length < 3) {
@@ -186,6 +187,8 @@ function drawselectedcollider() {
       shape.points.forEach((point, i) => {
         const x = (point.x - 0.5) * w;
         const y = (point.y - 0.5) * h;
+
+        extent = Math.max(extent, Math.abs(x), Math.abs(y));
 
         if (i === 0) path.moveTo(x, y);
         else path.lineTo(x, y);
@@ -204,6 +207,12 @@ function drawselectedcollider() {
       const rx = shape.radius * Math.abs(w);
       const ry = shape.radius * Math.abs(h);
 
+      extent = Math.max(
+        extent,
+        Math.abs(x) + rx,
+        Math.abs(y) + ry
+      );
+
       path = new Path2D();
       path.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
     }
@@ -216,10 +225,10 @@ function drawselectedcollider() {
     ctx.strokeStyle = "rgb(255, 255, 255)";
     ctx.lineWidth = 2;
 
-    const bound = Math.max(Math.abs(w), Math.abs(h)) + 100;
+    const bound = extent + 100;
     const spacing = 8;
 
-    for (let d = -2 * bound; d < bound; d += spacing) {
+    for (let d = -2 * extent - bound; d <= 2 * extent + bound; d += spacing) {
       ctx.beginPath();
       ctx.moveTo(d, -bound);
       ctx.lineTo(d + 2 * bound, bound);

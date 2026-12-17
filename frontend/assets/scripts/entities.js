@@ -70,22 +70,55 @@ export const template_entities = {
               "type": "polygon",
               "points": [
                 { "x": 0.0, "y": 0.0 },
-                { "x": 0.5, "y": 0.0 },
-                { "x": 0.5, "y": 1.0 },
+                { "x": 1.0, "y": 0.0 },
+                { "x": 1.0, "y": 1.0 },
                 { "x": 0.0, "y": 1.0 }
               ]
-            },
-            {
-              "type": "circle",
-              "center": {
-                "x": 0.75,
-                "y": 0.5
-              },
-              "radius": 0.2
             }
           ]
         }
       }
+    ]
+  },
+  "Crate": {
+    "components": [
+      {
+        "type": "renderer",
+        "p": {
+          "size": { "x": 7, "y": 7 },
+          "mode": "loop",
+          "fps": 8,
+          "initialFrame": 0,
+          "layers": [
+            {
+              "frames": [
+                "IIIIIIIIKJJJKIIJKJKJIIJJKJJIIJKJKJIIKJJJKIIIIIIII"
+              ]
+            }
+          ],
+          "endFrame": -1
+        }
+      },{
+        "type": "visual",
+        "p": {}
+      },
+      {
+        "type": "Collider",
+        "p": {
+          "shapes": [
+            { "type": "polygon", "points": [
+              { "x": 0, "y": 0 }, { "x": 1, "y": 0 }, { "x": 1, "y": 1 }, { "x": 0, "y": 1 }
+            ]}
+          ]
+        }
+      },
+      { "type": "solid", "p": {} },
+      { "type": "physics", "p": {
+        "velocity": { "x": 0, "y": 0 }, "mass": 1, "friction": 0.5,
+        "col_layers": [1], "mask_layers": [1, 2]
+      }},
+      { "type": "draggable", "p": {} },
+      { "type": "gravity", "p": { "scale": 1 } }
     ]
   }
 };

@@ -133,26 +133,35 @@ export function collider_editor(p, spriteSize, spriteCanvas, callback) {
     wrap.appendChild(closeBtn);
 
     let dpr = window.devicePixelRatio || 1;
+    let fitted = false;
+
     function resize() {
         dpr = window.devicePixelRatio || 1;
         canvas.width = Math.floor(wrap.clientWidth * dpr);
         canvas.height = Math.floor(wrap.clientHeight * dpr);
+
+        if (!fitted && canvas.width > 0 && canvas.height > 0) {
+            fitted = true;
+            fitView();
+        }
     }
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
-    resize();
 
     function fitView() {
         const cw = canvas.width / dpr;
         const ch = canvas.height / dpr;
+        if (cw <= 0 || ch <= 0) return;
+
         const margin = 80;
         const zx = (cw - margin * 2) / W;
         const zy = (ch - margin * 2) / H;
-        camera.z = Math.max(0.1, Math.min(500, Math.min(zx, zy)));
+        const fit = Math.min(zx, zy);
+
+        camera.z = Math.max(0.1, Math.min(500, fit > 0 ? fit : 1));
         camera.x = W / 2 - cw / 2 / camera.z;
         camera.y = H / 2 - ch / 2 / camera.z;
     }
-    setTimeout(fitView, 0);
 
     function screenToWorld(sx, sy) {
         return { x: sx / camera.z + camera.x, y: sy / camera.z + camera.y };

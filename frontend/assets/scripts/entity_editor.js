@@ -20,22 +20,45 @@ const COMPONENT_DEFAULTS = {
 
     Collider: {
         shapes: []
-    }
+    },
+    solid: {},
+    physics: {
+        velocity: {
+            x: 0,
+            y: 0
+        },
+        mass: 1.0,
+        friction: 0.5,
+        col_layers: [1],
+        mask_layers: [1, 2]
+    },
+    draggable: {},
+    gravity: {
+        scale: 1.0,
+    },
 };
+
 
 const COMPONENT_COLORS = {
     renderer: "#3b6ea5",
     visual: "#7a4fa3",
-    Collider: "#a34f4f"
+    Collider: "#a34f4f",
+    physics: "#008f40",
+    gravity: "#2a0e5e",
+    draggable: "#2e8572",
+    solid: "#3b3b3b",
 };
 
 const COMPONENT_LABELS = {
     renderer: "Renderer",
     visual: "Visual",
-    Collider: "Collider"
+    Collider: "Collider",
+    physics: "Physics",
+    draggable: "Drag",
+    gravity: "Gravity"
 };
 
-const ICON_BASE = "frontend/assets/a/icons/";
+const ICON_BASE = "/assets/a/icons/";
 const ICON_COLLAPSED = ICON_BASE + "right.png";
 const ICON_EXPANDED = ICON_BASE + "down.png";
 
@@ -92,6 +115,22 @@ function compositeSpriteFromRenderer(rendererP) {
     }
     cctx.putImageData(imgd, 0, 0);
     return c;
+}
+
+function resizeFrameString(str, oldW, oldH, newW, newH) {
+    if (!str || str === "?") return str;
+    const pad = " ";
+    const out = [];
+    for (let y = 0; y < newH; y++) {
+        for (let x = 0; x < newW; x++) {
+            if (y < oldH && x < oldW) {
+                out.push(str[y * oldW + x] ?? pad);
+            } else {
+                out.push(pad);
+            }
+        }
+    }
+    return out.join("");
 }
 
 function compositeColliderPreview(rendererP, colliderP) {
@@ -269,7 +308,7 @@ export function initEntityEditor(entityName) {
     function inputField(parent, label, value, callback, type = "text") {
         const wrapper = el("div", "component-field");
         wrapper.appendChild(el("label", "component-label", label));
-        wrapper.appendChild(el("br","",""))
+        wrapper.appendChild(el("br", "", ""))
         const input = el("input", "inp");
         input.type = type;
         input.value = value ?? "";
@@ -350,6 +389,34 @@ export function initEntityEditor(entityName) {
         return canvas;
     }
 
+    function numericRow(parent, labelText, initial, callback, opts = {}) {
+        const row = el("div", "");
+        row.style.display = "flex";
+        row.style.alignItems = "center";
+        row.style.justifyContent = "space-between";
+        row.style.gap = "8px";
+        row.style.margin = "6px 0";
+        if (opts.flex) {
+            row.style.flex = opts.flex;
+            row.style.minWidth = "0";
+        }
+
+        const lbl = el("label", "component-label", labelText);
+        lbl.style.margin = "0";
+        lbl.style.whiteSpace = "nowrap";
+        row.appendChild(lbl);
+
+        numberStepper(row, null, initial, callback, {
+            min: opts.min,
+            max: opts.max,
+            step: opts.step,
+            width: opts.stepperWidth || "9em"
+        });
+
+        if (parent) parent.appendChild(row);
+        return row;
+    }
+
     function renderRenderer(card, component) {
         const p = component.p;
 
@@ -414,30 +481,6 @@ export function initEntityEditor(entityName) {
         updatePreview();
         const size = el("div", "component-object");
         size.appendChild(el("h4", "bold bigger margin-8 nomarg-x", "Sprite size:"));
-        function inlineField(labelText, initial, onChange) {
-            const wrap = el("div", "");
-            wrap.style.display = "flex";
-            wrap.style.alignItems = "center";
-            wrap.style.gap = "6px";
-            wrap.style.flex = "1 1 0";
-            wrap.style.minWidth = "0";
-
-            const lbl = el("label", "component-label", labelText);
-            lbl.style.margin = "0";
-            lbl.style.whiteSpace = "nowrap";
-
-            const inp = el("input", "inp");
-            inp.type = "number";
-            inp.value = initial;
-            inp.style.flex = "1 1 0";
-            inp.style.minWidth = "0";
-            inp.style.boxSizing = "border-box";
-            inp.oninput = () => onChange(inp.value);
-
-            wrap.appendChild(lbl);
-            wrap.appendChild(inp);
-            return wrap;
-        }
 
         const modeSection = el("div", "component-object");
         modeSection.appendChild(el("h4", "bigger bold margin-8 nomarg-x", "Playback:"));
@@ -472,64 +515,60 @@ export function initEntityEditor(entityName) {
             const r = modeRadios[p.mode];
             if (r) r.checked = true;
         }
-        function rowField(labelText, initial, onChange) {
-            const row = el("div", "");
-            row.style.display = "flex";
-            row.style.alignItems = "center";
-            row.style.justifyContent = "space-between";
-            row.style.gap = "8px";
-            row.style.margin = "6px 0";
 
-            const lbl = el("label", "component-label", labelText);
-            lbl.style.margin = "0";
-            lbl.style.whiteSpace = "nowrap";
-
-            const inp = el("input", "inp");
-            inp.type = "number";
-            inp.value = initial;
-            inp.style.width = "7em";
-            inp.style.flex = "0 0 auto";
-            inp.style.boxSizing = "border-box";
-            inp.oninput = () => onChange(inp.value);
-
-            row.appendChild(lbl);
-            row.appendChild(inp);
-            return row;
-        }
-
-        numberStepper(modeSection, "FPS", p.fps, v => {
+        numericRow(modeSection, "FPS", p.fps, v => {
             p.fps = Math.max(1, Math.floor(v) || 8);
             save();
         }, { min: 1, step: 1 });
 
-        modeSection.appendChild(rowField("Initial frame", p.initialFrame, v => {
+        numericRow(modeSection, "Initial frame", p.initialFrame, v => {
             p.initialFrame = Math.max(0, Math.floor(Number(v) || 0));
-        }));
+        }, { min: 0, step: 1 });
 
-        modeSection.appendChild(rowField("End frame (-1 = last)", p.endFrame, v => {
+        numericRow(modeSection, "End frame (-1 = last)", p.endFrame, v => {
             let n = Math.floor(Number(v));
             if (isNaN(n) || n < -1) n = -1;
             p.endFrame = n;
-        }));
+        }, { min: -1, step: 1 });
+
+        card.appendChild(el("hr", "margin-8 nomarg-x"))
         card.appendChild(modeSection);
-        const sizeRow = el("div", "");
-        sizeRow.style.display = "flex";
-        sizeRow.style.gap = "12px";
-        sizeRow.style.alignItems = "center";
 
-        sizeRow.appendChild(inlineField("Width:", p.size.x, v => {
-            p.size.x = v;
+        numericRow(size, "Width:", p.size.x, v => {
+            const newW = Math.max(1, Math.floor(Number(v) || 1));
+            const oldW = Math.max(1, Math.floor(Number(p.size.x) || 1));
+            const oldH = Math.max(1, Math.floor(Number(p.size.y) || 1));
+            if (newW !== oldW) {
+                for (const layer of p.layers) {
+                    for (let i = 0; i < layer.frames.length; i++) {
+                        layer.frames[i] = resizeFrameString(layer.frames[i], oldW, oldH, newW, oldH);
+                    }
+                }
+                p.size.x = newW;
+                save();
+            }
             updatePreview();
-        }));
-        sizeRow.appendChild(inlineField("Height:", p.size.y, v => {
-            p.size.y = v;
-            updatePreview();
-        }));
+        }, { min: 1, step: 1 });
 
-        size.appendChild(sizeRow);
-        card.appendChild(el("hr", "margin-8 nomarg-y"))
+        numericRow(size, "Height:", p.size.y, v => {
+            const newH = Math.max(1, Math.floor(Number(v) || 1));
+            const oldW = Math.max(1, Math.floor(Number(p.size.x) || 1));
+            const oldH = Math.max(1, Math.floor(Number(p.size.y) || 1));
+            if (newH !== oldH) {
+                for (const layer of p.layers) {
+                    for (let i = 0; i < layer.frames.length; i++) {
+                        layer.frames[i] = resizeFrameString(layer.frames[i], oldW, oldH, oldW, newH);
+                    }
+                }
+                p.size.y = newH;
+                save();
+            }
+            updatePreview();
+        }, { min: 1, step: 1 });
+
+        card.appendChild(el("hr", "margin-8 nomarg-x"))
         card.appendChild(size);
-        
+
     }
 
     function renderVisual(card, component) {
@@ -582,39 +621,67 @@ export function initEntityEditor(entityName) {
         card.appendChild(previewButton);
     }
 
+    function renderPhysics(card, component) {
+        const p = component.p;
+
+        if (!p.velocity) p.velocity = { x: 0, y: 0 };
+        if (p.mass === undefined) p.mass = 1.0;
+        if (p.friction === undefined) p.friction = 0.5;
+
+        numericRow(card, "Velocity X", p.velocity.x, v => {
+            p.velocity.x = Number(v) || 0;
+            save();
+        }, { step: 0.5 });
+
+        numericRow(card, "Velocity Y", p.velocity.y, v => {
+            p.velocity.y = Number(v) || 0;
+            save();
+        }, { step: 0.5 });
+
+        numericRow(card, "Mass", p.mass, v => {
+            p.mass = Math.max(0.001, Number(v) || 1);
+            save();
+        }, { min: 0.001, step: 0.1 });
+
+        numericRow(card, "Friction", p.friction, v => {
+            p.friction = Math.max(0, Number(v) || 0);
+            save();
+        }, { min: 0, step: 0.1 });
+    }
+
     function render() {
         main.innerHTML = "";
 
         main.appendChild(el("h2", "nomarg-y", "Components"));
 
-        let lastRenderedComponent = null;
-
         entity.components.forEach((component, index) => {
             if (!component.p) {
                 component.p = {};
             }
-            if (["visual"].includes(component.type)){
-                return ;
+            if (["visual"].includes(component.type)) {
+                return;
             }
             const card = el("div", "");
-            const prevCollapsed = lastRenderedComponent ? !!collapsedMap.get(lastRenderedComponent) : false;
-            card.style.marginTop = prevCollapsed ? "0px" : "24px";
-            lastRenderedComponent = component;
+            const isCollapsed = !!collapsedMap.get(component);
+            card.style.marginTop = "0px";
+            card.style.marginBottom = isCollapsed ? "0px" : "32px";
             const header = el("div", "header");
             const body = el("div", "");
             if (component.type !== "visual") {
                 const baseColor = COMPONENT_COLORS[component.type] || "#444444";
                 header.style.background = baseColor;
-                header.style.borderTop = "4px solid " + darkenColor(baseColor, 0.45);
-                header.style.borderBottom = "1px solid " + lightenColor(baseColor, 0.35);
+                header.style.borderTop = "none";
+                header.style.borderBottom = "4px solid " + darkenColor(baseColor, 0.45);
                 header.style.color = "#ffffff";
-                header.style.paddingTop = "3px";
-                header.style.paddingBottom = "3px";
+                header.style.height = "32px";
+                header.style.minHeight = "32px";
+                header.style.maxHeight = "32px";
+                header.style.paddingTop = "0";
+                header.style.paddingBottom = "0";
                 header.style.paddingLeft = "10px";
                 header.style.paddingRight = "10px";
                 header.style.marginLeft = "-12px";
                 header.style.marginRight = "-12px";
-                header.style.marginBottom = "12px";
                 header.style.borderRadius = "0";
                 header.style.display = "flex";
                 header.style.alignItems = "center";
@@ -628,40 +695,57 @@ export function initEntityEditor(entityName) {
                 left.style.alignItems = "center";
                 left.style.gap = "8px";
                 left.style.minWidth = "0";
+                left.style.height = "100%";
 
-                const isCollapsed = !!collapsedMap.get(component);
                 const arrow = document.createElement("img");
                 arrow.src = isCollapsed ? ICON_COLLAPSED : ICON_EXPANDED;
                 arrow.alt = isCollapsed ? "collapsed" : "expanded";
                 arrow.draggable = false;
-                arrow.style.width = "14px";
-                arrow.style.height = "14px";
-                arrow.style.flex = "0 0 auto";
+                arrow.width = 16;
+                arrow.height = 16;
+                arrow.style.width = "16px";
+                arrow.style.height = "16px";
+                arrow.style.minWidth = "16px";
+                arrow.style.minHeight = "16px";
+                arrow.style.maxWidth = "16px";
+                arrow.style.maxHeight = "16px";
+                arrow.style.flex = "0 0 16px";
                 arrow.style.objectFit = "contain";
+                arrow.style.objectPosition = "center";
                 arrow.style.display = "block";
                 arrow.style.pointerEvents = "none";
                 arrow.style.imageRendering = "pixelated";
+                arrow.style.alignSelf = "center";
                 left.appendChild(arrow);
 
                 const heading = el("h3", "", COMPONENT_LABELS[component.type] || component.type);
                 heading.style.margin = "0";
                 heading.style.color = "#ffffff";
-                heading.style.fontSize = "13px";
+                heading.style.fontSize = "15px";
+                heading.style.fontWeight = "normal";
                 heading.style.lineHeight = "1.2";
                 left.appendChild(heading);
 
                 header.appendChild(left);
 
-                if (!["renderer"].includes(component.type)){
-                    const remove = el("button", "btn", "Delete");
-                        remove.onclick = (e) => {
+                if (!["renderer"].includes(component.type)) {
+                    const dots = el("button", "ghost-btn", "...");
+                    dots.title = "More actions";
+                    dots.style.color = "#ffffff";
+                    dots.onclick = (e) => {
                         e.stopPropagation();
-                        entity.components.splice(index, 1);
-                        save();
-                        render();
+                        showPopupAtBottom([
+                            {
+                                label: "Delete component",
+                                onclick: () => {
+                                    entity.components.splice(index, 1);
+                                    save();
+                                    render();
+                                }
+                            }
+                        ]);
                     };
-
-                    header.appendChild(remove);
+                    header.appendChild(dots);
                 }
 
                 body.style.display = isCollapsed ? "none" : "block";
@@ -690,6 +774,10 @@ export function initEntityEditor(entityName) {
                     renderCollider(body, component);
                     break;
 
+                case "physics":
+                    renderPhysics(body, component);
+                    break;
+
                 default:
                     body.appendChild(
                         el("p", "component-info",
@@ -704,7 +792,7 @@ export function initEntityEditor(entityName) {
 
         addSection.appendChild(el("h3", "", "Add component"));
 
-        const select = el("select", "component-input");
+        const select = el("select", "dropdown");
 
         for (const type of Object.keys(COMPONENT_DEFAULTS)) {
             if (entity.components.some(c => c.type === type)) continue;
@@ -737,8 +825,9 @@ export function initEntityEditor(entityName) {
         addSection.appendChild(addButton);
 
         main.appendChild(addSection);
-
+        main.appendChild(el("div", "h-128"))
         save();
     }
+
     render();
 }

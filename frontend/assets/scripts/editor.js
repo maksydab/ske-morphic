@@ -75,6 +75,7 @@ export function rundisc() {
   };
 
   tryload();
+  window.scrollTo(0, 0)
 }
 window.toggleSidebar = toggleSidebar;
 window.switcharoo = switcharoo;

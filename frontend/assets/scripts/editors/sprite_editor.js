@@ -1,3 +1,4 @@
+
 import { palette, charset } from "../state.js";
 
 export function sprite_editor(rendererP, callback) {
@@ -232,7 +233,7 @@ export function sprite_editor(rendererP, callback) {
     const cw = canvas.width / dpr;
     const ch = canvas.height / dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#141414";
+    ctx.fillStyle = "#262626";
     ctx.fillRect(0, 0, cw, ch);
 
     ctx.setTransform(dpr * camera.z, 0, 0, dpr * camera.z, -camera.x * dpr * camera.z, -camera.y * dpr * camera.z);
@@ -483,6 +484,12 @@ export function sprite_editor(rendererP, callback) {
     const btn = document.createElement("button");
     btn.className = "se-dots";
     btn.textContent = "...";
+    btn.type = "button";
+    btn.style.position = "absolute";
+    btn.style.top = "3px";
+    btn.style.right = "3px";
+    btn.style.zIndex = "10";
+
     btn.onclick = (e) => { e.stopPropagation(); onclick(); };
     return btn;
   }
@@ -544,12 +551,14 @@ export function sprite_editor(rendererP, callback) {
     const headRow = document.createElement("tr");
 
     const cornerTh = document.createElement("th");
-    cornerTh.textContent = "Layer \\ Frame";
+    cornerTh.textContent = "";
     cornerTh.className = "se-th-corner";
     headRow.appendChild(cornerTh);
 
     for (let f = 0; f < maxFrames; f++) {
       const th = document.createElement("th");
+      th.style.position = "relative";
+
       const labelWrap = document.createElement("div");
       labelWrap.className = "se-th-label";
       labelWrap.appendChild(document.createTextNode(String(f + 1)));
@@ -563,10 +572,22 @@ export function sprite_editor(rendererP, callback) {
           }},
           { label: `- Delete frame ${f + 1}`, onclick: () => {
             if (getMaxFrames() <= 1) return;
+
             for (const l of work.layers) {
-              if (l.frames.length > 1) l.frames.splice(f, 1);
+              if (f < l.frames.length) {
+                l.frames.splice(f, 1);
+              }
             }
-            if (selFrame >= getMaxFrames()) selFrame = getMaxFrames() - 1;
+
+            if (selFrame > f) {
+              selFrame--;
+            } else if (selFrame === f) {
+              selFrame = Math.max(0, f - 1);
+            }
+
+            selFrame = Math.min(selFrame, getMaxFrames() - 1);
+
+            loadCurrentCell();
             pushHistory();
             renderTable();
           }},
@@ -594,6 +615,8 @@ export function sprite_editor(rendererP, callback) {
       const tr = document.createElement("tr");
 
       const layerTh = document.createElement("th");
+      layerTh.style.position = "relative";
+
       const layerWrap = document.createElement("div");
       layerWrap.className = "se-th-label";
       layerWrap.appendChild(document.createTextNode(`Layer ${l + 1}`));
@@ -627,6 +650,8 @@ export function sprite_editor(rendererP, callback) {
 
         const cell = document.createElement("div");
         cell.className = "se-cell-inner";
+        cell.style.position = "relative";
+
         if (l === selLayer && f === selFrame) cell.classList.add("se-selected");
 
         if (frameData === "?" || frameData === "") {
@@ -705,4 +730,5 @@ export function sprite_editor(rendererP, callback) {
   loadCurrentCell();
   renderTable();
   updateUndoRedo();
+
 }

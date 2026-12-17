@@ -6,7 +6,7 @@
     padding-right: 32px;
     border-radius: var(--roundness);
     font: inherit;
-    width: 100%;
+    min-width: 86px;
     box-sizing: border-box;
     cursor: pointer;
     appearance: none;
